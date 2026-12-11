@@ -107,6 +107,9 @@ class _MockBuyerOrdersController extends Fake
 
   @override
   bool get isConfirmingPayment => false;
+
+  @override
+  String? get paymentStartError => null;
 }
 
 void main() {

@@ -74,7 +74,10 @@ class CheckoutScreen extends StatelessWidget {
                 child: CircularProgressIndicator(color: AppColors.primary),
               )
             : reviewCount == 0
-            ? _EmptyCheckoutState(awaiting: awaiting)
+            ? _EmptyCheckoutState(
+                awaiting: awaiting,
+                pendingFixed: pendingFixed,
+              )
             : Column(
                 children: [
                   if (awaiting.isNotEmpty)
@@ -120,9 +123,13 @@ class CheckoutScreen extends StatelessWidget {
 }
 
 class _EmptyCheckoutState extends StatelessWidget {
-  const _EmptyCheckoutState({required this.awaiting});
+  const _EmptyCheckoutState({
+    required this.awaiting,
+    this.pendingFixed = const [],
+  });
 
   final List<OrderModel> awaiting;
+  final List<OrderModel> pendingFixed;
 
   @override
   Widget build(BuildContext context) {
@@ -174,6 +181,24 @@ class _EmptyCheckoutState extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           for (final order in awaiting) AwaitingPaymentTile(order: order),
+        ],
+      );
+    }
+    if (pendingFixed.isNotEmpty) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        children: [
+          _PendingFixedCheckoutBanner(
+            orders: pendingFixed,
+            outerPadding: EdgeInsets.zero,
+          ),
+          const SizedBox(height: 20),
+          Center(
+            child: TextButton(
+              onPressed: () => context.go(RouteNames.cart),
+              child: const Text('Back to cart'),
+            ),
+          ),
         ],
       );
     }
@@ -331,14 +356,19 @@ class _AwaitingPaymentBanner extends StatelessWidget {
 }
 
 class _PendingFixedCheckoutBanner extends StatelessWidget {
-  const _PendingFixedCheckoutBanner({required this.orders});
+  const _PendingFixedCheckoutBanner({
+    required this.orders,
+    this.outerPadding = const EdgeInsets.fromLTRB(16, 12, 16, 0),
+  });
 
   final List<OrderModel> orders;
+  final EdgeInsetsGeometry outerPadding;
 
   @override
   Widget build(BuildContext context) {
+    final checkout = context.watch<CheckoutController>();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: outerPadding,
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(14),
@@ -356,54 +386,126 @@ class _PendingFixedCheckoutBanner extends StatelessWidget {
                   : 'You have ${orders.length} unpaid checkouts',
               style: AppTypography.subheading.copyWith(fontSize: 13),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             Text(
-              'Reserved items are held for about 90 minutes. Finish payment or cancel to release stock.',
+              'You can still check out other items. Finish payment or cancel below to release reserved stock.',
               style: AppTypography.caption.copyWith(fontSize: 12),
             ),
-            const SizedBox(height: 8),
-            for (final order in orders.take(3))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: ThriftCard(
-                  onTap: () =>
-                      context.push(RouteNames.paymentForOrder(order.id)),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              order.productTitle,
-                              style: AppTypography.body.copyWith(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              'Order #${order.orderNumber} · ${formatCurrency(order.total)}',
-                              style: AppTypography.caption.copyWith(
-                                fontSize: 11,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Icon(
-                        Icons.arrow_forward_ios_rounded,
-                        size: 14,
-                        color: AppColors.primary,
-                      ),
-                    ],
+            const SizedBox(height: 10),
+            for (var i = 0; i < orders.take(3).length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 16,
+                  color: AppColors.primary.withValues(alpha: 0.14),
+                ),
+              _PendingFixedCheckoutRow(
+                order: orders[i],
+                isCancelling: checkout.isCancellingCheckout,
+                onOpen: () => context.push(
+                  RouteNames.paymentForOrder(
+                    orders[i].id,
+                    checkoutSource: orders[i].isBuyNowCheckout
+                        ? CheckoutOrigin.buyNow.routeValue
+                        : CheckoutOrigin.cart.routeValue,
+                    productId: orders[i].isBuyNowCheckout
+                        ? orders[i].productId
+                        : null,
                   ),
                 ),
+                onCancel: () async {
+                  final err = await context
+                      .read<CheckoutController>()
+                      .cancelUnpaidCheckout(orders[i].id);
+                  if (!context.mounted) return;
+                  showThriftSnackBar(
+                    context,
+                    err ??
+                        (orders[i].isBuyNowCheckout
+                            ? 'Unpaid checkout cancelled. Stock has been released.'
+                            : 'Unpaid checkout cancelled. Items returned to your cart.'),
+                    isError: err != null,
+                  );
+                },
               ),
+            ],
           ],
         ),
       ),
+    );
+  }
+}
+
+class _PendingFixedCheckoutRow extends StatelessWidget {
+  const _PendingFixedCheckoutRow({
+    required this.order,
+    required this.isCancelling,
+    required this.onOpen,
+    required this.onCancel,
+  });
+
+  final OrderModel order;
+  final bool isCancelling;
+  final VoidCallback onOpen;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: isCancelling ? null : onOpen,
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    order.productTitle,
+                    style: AppTypography.body.copyWith(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Order #${order.orderNumber} · ${formatCurrency(order.total)}',
+                    style: AppTypography.caption.copyWith(fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        TextButton(
+          onPressed: isCancelling ? null : onCancel,
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.textSecondary,
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            minimumSize: const Size(44, 36),
+          ),
+          child: const Text('Cancel'),
+        ),
+        const SizedBox(width: 4),
+        TextButton(
+          onPressed: isCancelling ? null : onOpen,
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.primaryDark,
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            minimumSize: const Size(44, 36),
+          ),
+          child: const Text(
+            'Pay',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -455,7 +557,7 @@ class _CheckoutBottomBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final checkout = context.watch<CheckoutController>();
     final total = checkout.total;
-    final blocked = checkout.hasUnpaidCheckouts;
+    final blocked = checkout.hasUnpaidAuctionObligation;
 
     return Container(
       padding: EdgeInsets.fromLTRB(

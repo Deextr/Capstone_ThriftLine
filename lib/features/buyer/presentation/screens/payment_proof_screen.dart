@@ -206,6 +206,7 @@ class _PaymentProofScreenState extends State<PaymentProofScreen>
         _scheduledAbandonedCheckoutExit = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
+          context.read<PaymongoReturnCoordinator>().clearCheckoutOpened();
           unawaited(_navigateAfterCheckoutExit(origin: origin, order: order));
         });
       }
@@ -307,6 +308,7 @@ class _PaymentProofScreenState extends State<PaymentProofScreen>
                     windowOpen: order.isPaymentWindowOpen,
                     confirming: confirming,
                     statusUnverified: controller.isPaymentStatusUnverified,
+                    paymentStartError: controller.paymentStartError,
                     isAbandoning: controller.isAbandoning,
                     isSavingAddress: controller.isSavingAddress,
                     onChangeAddress: () => _changeAddress(controller),
@@ -557,6 +559,7 @@ class _PaymentProofScreenState extends State<PaymentProofScreen>
     _didOpenPaidConfirmation = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      context.read<PaymongoReturnCoordinator>().clearCheckoutOpened();
       context.go(RouteNames.orderConfirmFor(widget.orderId));
     });
   }

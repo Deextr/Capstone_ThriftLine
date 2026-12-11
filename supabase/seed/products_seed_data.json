@@ -1,0 +1,466 @@
+{
+  "seller_email": "d.ramos.544701@umindanao.edu.ph",
+  "seller_id": "29573403-e9f2-43c5-b2a6-6757e6afe027",
+  "storage_base_url": "https://zakorrcmmswwzfihmcji.supabase.co/storage/v1/object/public/product-images",
+  "products": [
+    {
+      "index": 1,
+      "image": "01.jpg",
+      "name": "Yellow Gingham Floral Embroidered Ruffle Top",
+      "description": "Sleeveless yellow and white gingham top featuring a square neckline, ruffled shoulder straps, gathered empire bodice, and scattered multicolor floral embroidery.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Yellow / White"
+    },
+    {
+      "index": 2,
+      "image": "02.jpg",
+      "name": "Red Gingham Button-Front Ruffle Peplum Top",
+      "description": "Sleeveless red and white gingham peplum blouse with a square neckline, flutter ruffle shoulder straps, front button placket, and gathered waist.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Red / White"
+    },
+    {
+      "index": 3,
+      "image": "03.jpg",
+      "name": "Cream Floral Paisley Crochet-Trim Mini Dress",
+      "description": "Pre-loved cream floral and paisley patterned cap-sleeve mini dress with brown crochet lace trim along the V-neckline, tie-front empire waist, and ruffled hem.",
+      "category": "Dresses",
+      "condition": "good",
+      "color": "Cream / Brown"
+    },
+    {
+      "index": 4,
+      "image": "04.jpg",
+      "name": "Beige and Rust Ditsy Floral Camisole Top",
+      "description": "Lightweight spaghetti-strap camisole top in an all-over rust red and cream ditsy floral print with a ruched sweetheart neckline and lined sheer overlay.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Beige / Rust Red"
+    },
+    {
+      "index": 5,
+      "image": "05.jpg",
+      "name": "Cream Textured Brown Floral Ruffle Midi Skirt",
+      "description": "Cream textured woven midi skirt featuring dark brown watercolor floral prints and a flared ruffled flounce hem.",
+      "category": "Bottoms",
+      "condition": "like_new",
+      "color": "Cream / Brown"
+    },
+    {
+      "index": 6,
+      "image": "06.jpg",
+      "name": "Dark Brown Floral Applique Ruffled Midi Skirt",
+      "description": "Dark brown sheer chiffon A-line midi skirt embellished with gold and brown floral appliques around the upper hip and double metallic gold-trimmed ruffle tiers.",
+      "category": "Bottoms",
+      "condition": "like_new",
+      "color": "Dark Brown / Gold"
+    },
+    {
+      "index": 7,
+      "image": "07.jpg",
+      "name": "Charcoal Denim Floral Mesh Tiered Ruffle Skirt",
+      "description": "Washed charcoal denim asymmetrical tiered ruffle skirt accented with sheer floral-embroidered mesh overlays and frayed raw hems.",
+      "category": "Bottoms",
+      "condition": "good",
+      "color": "Charcoal Gray"
+    },
+    {
+      "index": 8,
+      "image": "08.jpg",
+      "name": "Dark Brown Corduroy Retro Floral Mini Skirt",
+      "description": "Dark brown corduroy mini skirt featuring bold multicolor floral prints, angled front pockets, and dark button accents along the waistband and pockets.",
+      "category": "Bottoms",
+      "condition": "good",
+      "color": "Dark Brown / Multicolor"
+    },
+    {
+      "index": 9,
+      "image": "09.jpg",
+      "name": "Brown Corduroy Floral Embroidered Mini Skirt",
+      "description": "Pre-loved brown five-pocket corduroy A-line mini skirt detailed with colorful floral embroidery near the right coin pocket and lower left hem.",
+      "category": "Bottoms",
+      "condition": "good",
+      "color": "Brown"
+    },
+    {
+      "index": 10,
+      "image": "10.jpg",
+      "name": "Brown Corduroy Layered Ruffle Hem Mini Skirt",
+      "description": "Dark brown corduroy flared mini skirt featuring rear riveted pockets, an embroidered back waist patch, olive trim band, and layered olive and tan frayed ruffle hems.",
+      "category": "Bottoms",
+      "condition": "good",
+      "color": "Dark Brown / Olive"
+    },
+    {
+      "index": 11,
+      "image": "11.jpg",
+      "name": "Olive Brown Plaid Eyelet-Hem Pleated Mini Skirt",
+      "description": "Olive-brown striped plaid pleated mini skirt with a wide waistband, silver-buttoned front flap pockets, and a scalloped eyelet lace under-layer hem.",
+      "category": "Bottoms",
+      "condition": "like_new",
+      "color": "Olive Brown"
+    },
+    {
+      "index": 12,
+      "image": "12.jpg",
+      "name": "Brown Diamond Plaid Lace-Hem Wide-Leg Pants",
+      "description": "Dark brown diamond plaid wide-leg pants featuring a buttoned waist, small decorative side bows near the ankles, and layered cream lace and polka-dot ruffle hems.",
+      "category": "Bottoms",
+      "condition": "like_new",
+      "color": "Dark Brown / Cream"
+    },
+    {
+      "index": 13,
+      "image": "13.jpg",
+      "name": "Light-Wash Blue Wide-Leg Baggy Denim Jeans",
+      "description": "Light-wash blue high-waisted wide-leg baggy denim jeans with classic five-pocket styling, zip fly closure, and wide stitched cuffs.",
+      "category": "Bottoms",
+      "condition": "like_new",
+      "color": "Light Blue"
+    },
+    {
+      "index": 14,
+      "image": "14.jpg",
+      "name": "Dark Brown High-Waisted Flared Seam Jeans",
+      "description": "Dark chocolate brown high-waisted flared denim jeans featuring vertical front center-seam stitching, contrast topstitching, and a waistband D-ring tab.",
+      "category": "Bottoms",
+      "condition": "like_new",
+      "color": "Dark Brown"
+    },
+    {
+      "index": 15,
+      "image": "15.jpg",
+      "name": "Brown Botanical Floral Print Wide-Leg Denim Pants",
+      "description": "Brown wide-leg five-pocket denim pants featuring an all-over white outline floral and botanical leaf pattern.",
+      "category": "Bottoms",
+      "condition": "like_new",
+      "color": "Brown / White"
+    },
+    {
+      "index": 16,
+      "image": "16.jpg",
+      "name": "Light Blue Striped Wrap-Tie Collared Blouse",
+      "description": "Light blue and white vertical striped short-sleeve collared button-up blouse with cuffed sleeves and an asymmetrical side-tie waist sash.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Light Blue / White"
+    },
+    {
+      "index": 17,
+      "image": "17.jpg",
+      "name": "Beige Checkered Buckled-Waist Peplum Blouse",
+      "description": "Beige and dark brown micro-check long-sleeve collared V-neck peplum blouse with a fitted waistband and double silver buckle strap accents.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Beige / Dark Brown"
+    },
+    {
+      "index": 18,
+      "image": "18.jpg",
+      "name": "Burgundy Plaid Puff-Sleeve Button-Up Blouse",
+      "description": "Burgundy and white plaid fitted collared blouse featuring short puff sleeves, front white button closure, and front hem tie strings.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Burgundy / White"
+    },
+    {
+      "index": 19,
+      "image": "19.jpg",
+      "name": "Navy Blue California Off-Shoulder Graphic Tee",
+      "description": "Dark navy blue asymmetrical off-shoulder short-sleeve tee with white California Los Angeles Est. 1776 graphic lettering and a small cross charm detail.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Navy Blue"
+    },
+    {
+      "index": 20,
+      "image": "20.jpg",
+      "name": "Heather Gray Ribbed Off-Shoulder Knit Top",
+      "description": "Fitted heather gray cap-sleeve knit top designed with a wide ribbed off-shoulder collar band and matching wide ribbed waist hem.",
+      "category": "Tops",
+      "condition": "good",
+      "color": "Gray"
+    },
+    {
+      "index": 21,
+      "image": "21.jpg",
+      "name": "Red Sweetheart Cap-Sleeve Corset Style Top",
+      "description": "Fitted red cap-sleeve milkmaid top featuring a sweetheart neckline, bust seaming with subtle scalloped trim, and a tiny front bow accent.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Red"
+    },
+    {
+      "index": 22,
+      "image": "22.jpg",
+      "name": "Olive Green Smocked Puff-Sleeve Milkmaid Top",
+      "description": "Olive-green textured smocked bodice top with a ruffled square neckline and elastic puff cap sleeves.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Olive Green"
+    },
+    {
+      "index": 23,
+      "image": "23.jpg",
+      "name": "Washed Charcoal Wide-Leg Baggy Denim Jeans",
+      "description": "Washed black and charcoal gray high-waisted wide-leg baggy denim jeans with classic five-pocket styling, metal button closure, and subtle fading.",
+      "category": "Bottoms",
+      "condition": "like_new",
+      "color": "Charcoal Gray"
+    },
+    {
+      "index": 24,
+      "image": "24.jpg",
+      "name": "Faded Blue Script Graphic Baggy Streetwear Jeans",
+      "description": "Distressed faded blue wide-leg baggy jeans featuring front thigh whiskering and bold white cursive graphic lettering down the left leg.",
+      "category": "Bottoms",
+      "condition": "good",
+      "color": "Faded Blue"
+    },
+    {
+      "index": 25,
+      "image": "25.jpg",
+      "name": "Black V-Neck Portrait and Stars Graphic T-Shirt",
+      "description": "Pre-loved black V-neck short-sleeve T-shirt featuring a white stencil-style portrait and four-star graphic print on the front.",
+      "category": "Tops",
+      "condition": "good",
+      "color": "Black"
+    },
+    {
+      "index": 26,
+      "image": "26.jpg",
+      "name": "Cream and Burgundy Contrast Ringer T-Shirt",
+      "description": "Short-sleeve cream cotton-style ringer T-shirt accented with dark burgundy ribbed collar and sleeve cuffs.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Cream / Burgundy"
+    },
+    {
+      "index": 27,
+      "image": "27.jpg",
+      "name": "Brown Woven Plaid Short-Sleeve Collared Shirt",
+      "description": "Dark brown woven plaid short-sleeve button-up collared shirt with contrasting white front buttons.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Brown"
+    },
+    {
+      "index": 28,
+      "image": "28.jpg",
+      "name": "Charcoal Star Graphic Layered Long-Sleeve Tee",
+      "description": "Charcoal short-sleeve crewneck tee styled with attached white long sleeves, white inner collar trim, and a tonal black star print on the chest.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Charcoal Black / White"
+    },
+    {
+      "index": 29,
+      "image": "29.jpg",
+      "name": "Washed Black Distressed Sleeveless Muscle Tank",
+      "description": "Washed charcoal-black sleeveless muscle tank top featuring distressed slash rips across the front and a shredded hem.",
+      "category": "Tops",
+      "condition": "good",
+      "color": "Washed Black"
+    },
+    {
+      "index": 30,
+      "image": "30.jpg",
+      "name": "Gymboree Burgundy Striped Long-Sleeve Rugby Polo",
+      "description": "Pre-loved burgundy long-sleeve rugby polo shirt with horizontal navy and cream stripes, a white contrast collar, and buttoned placket.",
+      "category": "Tops",
+      "condition": "good",
+      "brand": "Gymboree",
+      "color": "Burgundy / Navy / Cream"
+    },
+    {
+      "index": 31,
+      "image": "31.png",
+      "name": "Black Fitted Ribbed Sleeveless Tank Top",
+      "description": "Basic solid black sleeveless scoop-neck tank top with a fitted silhouette for everyday layering or casual wear.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Black"
+    },
+    {
+      "index": 32,
+      "image": "32.jpg",
+      "name": "Slate Blue Vintage-Wash Crewneck T-Shirt",
+      "description": "Washed slate-blue plain short-sleeve crewneck T-shirt with a thick ribbed collar and relaxed everyday fit.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Slate Blue"
+    },
+    {
+      "index": 33,
+      "image": "33.jpg",
+      "name": "Washed Sage Green Matthew 6:33 Floral Graphic Tee",
+      "description": "Washed sage-green oversized short-sleeve crewneck tee featuring cream botanical leaf artwork and Matthew 6:33 Scripture text on the front.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Washed Sage Green"
+    },
+    {
+      "index": 34,
+      "image": "34.jpg",
+      "name": "Aelfric Eden Olive Skeletal Ribcage Star Tee",
+      "description": "Olive-brown oversized crewneck T-shirt featuring a skeletal ribcage graphic print filled with cartoon star characters on the front.",
+      "category": "Tops",
+      "condition": "like_new",
+      "brand": "Aelfric Eden",
+      "color": "Olive Brown"
+    },
+    {
+      "index": 35,
+      "image": "35.jpg",
+      "name": "Scotch Shrunk Charcoal Shark Guide Graphic Tee",
+      "description": "Pre-loved charcoal layered-sleeve look crewneck tee featuring an illustrated In The Fish Tank small shark guide print on the front.",
+      "category": "Tops",
+      "condition": "good",
+      "brand": "Scotch Shrunk",
+      "color": "Charcoal Gray"
+    },
+    {
+      "index": 36,
+      "image": "36.jpg",
+      "name": "Maroon White-Tipped Ribbed Knit Polo Shirt",
+      "description": "Maroon vertical-ribbed short-sleeve knit polo shirt featuring white tipping trim along the collar, three-button placket, and cuffs.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Maroon / White"
+    },
+    {
+      "index": 37,
+      "image": "37.jpg",
+      "name": "Big Dogs Olive-Gray Heavyweight Henley Sweatshirt",
+      "description": "Pre-loved olive-gray long-sleeve pullover henley sweatshirt with a four-button front placket, ribbed cuffs, and embroidered Big Dogs chest logo.",
+      "category": "Tops",
+      "condition": "good",
+      "brand": "Big Dogs",
+      "color": "Olive Gray"
+    },
+    {
+      "index": 38,
+      "image": "38.jpg",
+      "name": "Forest Green Jacquard Tiger Knit Collared Sweater",
+      "description": "Forest green and golden-tan jacquard knit collared pullover sweater featuring woven tiger motifs and botanical leaf patterns.",
+      "category": "Tops",
+      "condition": "like_new",
+      "color": "Forest Green / Tan"
+    },
+    {
+      "index": 39,
+      "image": "39.jpg",
+      "name": "Nike Air Brown and Tan Full-Zip Track Jacket",
+      "description": "Pre-loved dark brown and tan zip-up track jacket with a stand collar, tan shoulder and sleeve stripes, embroidered Nike Air logo, and front graphic outline.",
+      "category": "Outerwear",
+      "condition": "good",
+      "brand": "Nike",
+      "color": "Dark Brown / Tan"
+    },
+    {
+      "index": 40,
+      "image": "40.jpg",
+      "name": "Heather Gray Heart Logo Wide-Leg Sweatpants",
+      "description": "Heather gray relaxed wide-leg sweatpants with an elastic drawstring waist, side pockets, vertical front seam panels, and a small heart patch.",
+      "category": "Bottoms",
+      "condition": "like_new",
+      "color": "Heather Gray"
+    },
+    {
+      "index": 41,
+      "image": "41.jpg",
+      "name": "Olive Camouflage Wide-Leg Casual Pants",
+      "description": "New with tags olive woodland camouflage wide-leg five-pocket pants featuring belt loops, a detachable keychain clip, and straight hems.",
+      "category": "Bottoms",
+      "condition": "new",
+      "color": "Camouflage Green"
+    },
+    {
+      "index": 42,
+      "image": "42.jpg",
+      "name": "Washed Black Whiskered Baggy Denim Jeans",
+      "description": "Washed black and dark gray wide-leg baggy denim jeans with front thigh whiskering, five-pocket construction, and subtle coin-pocket distressing.",
+      "category": "Bottoms",
+      "condition": "like_new",
+      "color": "Washed Black"
+    },
+    {
+      "index": 43,
+      "image": "43.jpg",
+      "name": "Black and Gray Plaid Flannel Drawstring Pants",
+      "description": "Pre-loved black, gray, and white plaid flannel wide-leg pants with an elastic drawstring waistband and side pockets.",
+      "category": "Bottoms",
+      "condition": "good",
+      "color": "Black / Gray / White"
+    },
+    {
+      "index": 44,
+      "image": "44.jpg",
+      "name": "Charcoal Pinstripe Pleated Wide-Leg Trousers",
+      "description": "Charcoal gray pinstripe tailored wide-leg trousers featuring deep front pleats, belt loops, side slash pockets, and cuffed hems.",
+      "category": "Bottoms",
+      "condition": "like_new",
+      "color": "Charcoal Gray"
+    },
+    {
+      "index": 45,
+      "image": "45.jpg",
+      "name": "Beige Drawstring Relaxed Chino Shorts",
+      "description": "Beige elastic-waist drawstring shorts with side slash pockets and a clean relaxed straight-leg cut.",
+      "category": "Bottoms",
+      "condition": "like_new",
+      "color": "Beige / Khaki"
+    },
+    {
+      "index": 46,
+      "image": "46.jpg",
+      "name": "Nike Black Athletic Running Shorts",
+      "description": "Solid black Nike athletic shorts featuring an elastic waistband, side hem vents, and a small white embroidered Swoosh on the left hem.",
+      "category": "Bottoms",
+      "condition": "like_new",
+      "brand": "Nike",
+      "color": "Black"
+    },
+    {
+      "index": 47,
+      "image": "47.jpg",
+      "name": "Navy Cream-Striped Nylon Cargo Shorts",
+      "description": "Pre-loved navy blue nylon cargo shorts with cream side stripes, contrast white topstitching, drawstring elastic waist, and buttoned flap cargo pockets.",
+      "category": "Bottoms",
+      "condition": "good",
+      "color": "Navy Blue / Cream"
+    },
+    {
+      "index": 48,
+      "image": "48.jpg",
+      "name": "Mossimo Supply Co. Plaid Cargo Shorts",
+      "description": "Pre-loved brown, tan, and teal plaid Mossimo Supply Co. cargo shorts in size 32 featuring buttoned side cargo pockets and belt loops.",
+      "category": "Bottoms",
+      "condition": "good",
+      "brand": "Mossimo Supply Co.",
+      "size": "32",
+      "color": "Brown / Teal / Tan"
+    },
+    {
+      "index": 49,
+      "image": "49.jpg",
+      "name": "Khaki Cotton Twill Multi-Pocket Cargo Shorts",
+      "description": "Pre-loved khaki-tan cotton twill cargo shorts featuring belt loops, button closure, angled front pockets, and buttoned bellows cargo pockets.",
+      "category": "Bottoms",
+      "condition": "good",
+      "color": "Khaki / Tan"
+    },
+    {
+      "index": 50,
+      "image": "50.jpg",
+      "name": "Adidas x Sporty & Rich Cream Navy Raglan Tee",
+      "description": "Cream short-sleeve ringer T-shirt from the Adidas x Sporty & Rich collaboration with dark navy three-stripe raglan sleeves, chest logos, and ribbed trim.",
+      "category": "Tops",
+      "condition": "like_new",
+      "brand": "Adidas x Sporty & Rich",
+      "color": "Cream / Navy"
+    }
+  ]
+}

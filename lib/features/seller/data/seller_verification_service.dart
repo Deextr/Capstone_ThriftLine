@@ -3,7 +3,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/supabase_service.dart';
 import '../domain/davao_barangay.dart';
-import '../domain/external_selling.dart';
 import '../domain/seller_address_draft.dart';
 import '../domain/seller_id_type.dart';
 
@@ -20,8 +19,6 @@ class SellerVerificationService {
     required Uint8List selfieBytes,
     required String selfieFileName,
     required Map<String, bool> liveness,
-    List<ExternalTransactionDraft> externalTransactions = const [],
-    ClaimedSellingRange? claimedSellingRange,
   }) async {
     final userId = _supabase.currentUser?.id;
     if (userId == null) {
@@ -53,7 +50,7 @@ class SellerVerificationService {
       'government_id_type': idType.storageValue,
       'liveness_passed': true,
       'liveness_result': liveness,
-      'claimed_selling_range': claimedSellingRange?.storageValue,
+      'claimed_selling_range': null,
     };
 
     try {
@@ -135,11 +132,7 @@ class SellerVerificationService {
           })
           .eq('verification_id', verificationId);
 
-      await _replaceExternalHistory(
-        userId: userId,
-        verificationId: verificationId,
-        transactions: externalTransactions,
-      );
+      await _clearExternalHistory(verificationId: verificationId);
     } catch (error) {
       debugPrint(
         'SellerVerificationService.submitApplication: ${_describe(error)}',
@@ -148,11 +141,9 @@ class SellerVerificationService {
     }
   }
 
-  Future<void> _replaceExternalHistory({
-    required String userId,
-    required String verificationId,
-    required List<ExternalTransactionDraft> transactions,
-  }) async {
+  /// Clears leftover applicant-provided history if a pending application is
+  /// resubmitted. Marketplace orders are not stored in these tables.
+  Future<void> _clearExternalHistory({required String verificationId}) async {
     final existing = await _supabase.client
         .from('external_transactions')
         .select('transaction_id')
@@ -162,66 +153,23 @@ class SellerVerificationService {
         if (row is Map && row['transaction_id'] is String)
           row['transaction_id'] as String,
     ];
-    if (ids.isNotEmpty) {
-      final evidence = await _supabase.client
-          .from('external_transaction_evidence')
-          .select('storage_path')
-          .inFilter('transaction_id', ids);
-      final paths = <String>[
-        for (final row in evidence as List)
-          if (row is Map &&
-              (row['storage_path'] as String?)?.isNotEmpty == true)
-            row['storage_path'] as String,
-      ];
-      if (paths.isNotEmpty) {
-        await _supabase.client.storage.from('verification-docs').remove(paths);
-      }
-      await _supabase.client
-          .from('external_transactions')
-          .delete()
-          .eq('verification_id', verificationId);
+    if (ids.isEmpty) return;
+    final evidence = await _supabase.client
+        .from('external_transaction_evidence')
+        .select('storage_path')
+        .inFilter('transaction_id', ids);
+    final paths = <String>[
+      for (final row in evidence as List)
+        if (row is Map && (row['storage_path'] as String?)?.isNotEmpty == true)
+          row['storage_path'] as String,
+    ];
+    if (paths.isNotEmpty) {
+      await _supabase.client.storage.from('verification-docs').remove(paths);
     }
-
-    for (final draft in transactions) {
-      final inserted = await _supabase.client
-          .from('external_transactions')
-          .insert({
-            'verification_id': verificationId,
-            'user_id': userId,
-            'platform': draft.platform.storageValue,
-            'item_name': draft.itemName.trim(),
-            'amount': draft.amount,
-            'transaction_date':
-                '${draft.approximateDate.year.toString().padLeft(4, '0')}-'
-                '${draft.approximateDate.month.toString().padLeft(2, '0')}-'
-                '${draft.approximateDate.day.toString().padLeft(2, '0')}',
-            'listing_url': draft.listingUrl,
-            'review_status': 'pending',
-          })
-          .select('transaction_id')
-          .single();
-      final transactionId = inserted['transaction_id'] as String;
-      for (var i = 0; i < draft.evidence.length; i++) {
-        final evidence = draft.evidence[i];
-        final path = '$userId/$verificationId/external/$transactionId/$i.jpg';
-        await _supabase.client.storage
-            .from('verification-docs')
-            .uploadBinary(
-              path,
-              evidence.bytes,
-              fileOptions: const FileOptions(
-                upsert: true,
-                contentType: 'image/jpeg',
-              ),
-            );
-        await _supabase.client.from('external_transaction_evidence').insert({
-          'transaction_id': transactionId,
-          'user_id': userId,
-          'evidence_type': evidence.kind.storageValue,
-          'storage_path': path,
-        });
-      }
-    }
+    await _supabase.client
+        .from('external_transactions')
+        .delete()
+        .eq('verification_id', verificationId);
   }
 
   String _ext(String name) {

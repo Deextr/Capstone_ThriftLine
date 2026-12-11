@@ -337,13 +337,17 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> {
         _buildIdentityDocumentsCard(app),
         const SizedBox(height: 20),
         _buildLivenessCard(app),
-        const SizedBox(height: 20),
-        ExternalSellingHistorySection(
-          claimedRange: app.claimedSellingRange,
-          items: _history,
-          busy: _busy,
-          onReview: _reviewExternal,
-        ),
+        if (_history.isNotEmpty ||
+            (app.claimedSellingRange != null &&
+                app.claimedSellingRange!.isNotEmpty)) ...[
+          const SizedBox(height: 20),
+          ExternalSellingHistorySection(
+            claimedRange: app.claimedSellingRange,
+            items: _history,
+            busy: _busy,
+            onReview: _reviewExternal,
+          ),
+        ],
       ],
     );
   }

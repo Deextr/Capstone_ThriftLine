@@ -18,6 +18,7 @@ import '../../profile/data/address_service.dart';
 import '../../trust_safety/data/report_query.dart';
 import '../../trust_safety/data/review_query.dart';
 import '../data/auction_checkout_order.dart';
+import '../data/checkout_payment_errors.dart';
 import '../data/checkout_payment_group.dart';
 import '../data/buyer_order_refund.dart';
 import '../data/buyer_transaction.dart';
@@ -56,6 +57,8 @@ class BuyerOrdersController extends ChangeNotifier {
   bool _isAbandoning = false;
   bool _isUpdatingDelivery = false;
   String? _errorMessage;
+  String? _paymentStartError;
+  PaymongoCheckoutErrorKind? _paymentStartErrorKind;
   String? _unsuccessfulOutcome;
   String? _deliveryPin;
   BuyerOrderRefundInfo? _orderRefund;
@@ -100,7 +103,18 @@ class BuyerOrdersController extends ChangeNotifier {
   bool get checkoutClosed => _checkoutClosed;
   bool get isUpdatingDelivery => _isUpdatingDelivery;
   String? get errorMessage => _errorMessage;
+  String? get paymentStartError => _paymentStartError;
+  PaymongoCheckoutErrorKind? get paymentStartErrorKind =>
+      _paymentStartErrorKind;
   String? get deliveryPin => _deliveryPin;
+
+  void clearPaymentStartError() {
+    if (_paymentStartError == null && _paymentStartErrorKind == null) return;
+    _paymentStartError = null;
+    _paymentStartErrorKind = null;
+    _notify();
+  }
+
   BuyerOrderRefundInfo? get orderRefund => _orderRefund;
   BuyerTransaction? get orderRefundTransaction => _orderRefund?.transaction;
   bool get isSubmittingRefundGcash => _isSubmittingRefundGcash;
@@ -224,8 +238,10 @@ class BuyerOrdersController extends ChangeNotifier {
     try {
       unawaited(_completeExpiredInspections());
       if (orderId == null) {
-        // Do not restore/void abandoned checkouts here — that can cancel an
-        // open PayMongo session the buyer is still paying (see order_query.dart).
+        // Release abandoned session-less fixed-price checkouts (e.g. after app
+        // termination before PayMongo started). Live PayMongo sessions, paid
+        // orders, and auctions are protected server-side.
+        await restoreAbandonedFixedPriceCheckouts(_supabase);
         await syncMyUnpaidCheckouts(_supabase);
       }
       if (generation != _loadGeneration) return;
@@ -355,17 +371,27 @@ class BuyerOrdersController extends ChangeNotifier {
     if (_isStartingPayment) {
       return const PaymongoCheckoutResult(
         success: false,
-        error: 'Payment is already starting.',
+        errorCode: 'payment_already_starting',
+        errorKind: PaymongoCheckoutErrorKind.existingObligation,
+        error: 'Payment is already starting. Please wait a moment.',
       );
     }
     final current = _order;
     if (current != null && !current.hasValidDeliveryAddress) {
+      const error = 'Add a delivery address before paying.';
+      _paymentStartError = error;
+      _paymentStartErrorKind = PaymongoCheckoutErrorKind.invalidCheckoutInfo;
+      _notify();
       return const PaymongoCheckoutResult(
         success: false,
-        error: 'Add a delivery address before paying.',
+        errorCode: 'invalid_checkout_info',
+        errorKind: PaymongoCheckoutErrorKind.invalidCheckoutInfo,
+        error: error,
       );
     }
     _isStartingPayment = true;
+    _paymentStartError = null;
+    _paymentStartErrorKind = null;
     _invalidateReturnReconcile();
     _paymentStatusUnverified = false;
     _notify();
@@ -378,8 +404,19 @@ class BuyerOrdersController extends ChangeNotifier {
         _awaitingPaymongoReturn = false;
         _isConfirmingPayment = false;
         _paymentStatusUnverified = false;
+        _paymentStartError = null;
+        _paymentStartErrorKind = null;
         await load(showSpinner: false);
         return result;
+      }
+      if (!result.success) {
+        _paymentStartError =
+            result.error ??
+            buyerFacingPaymentStartError(null, errorCode: result.errorCode);
+        _paymentStartErrorKind = result.errorKind;
+        if (result.errorKind == PaymongoCheckoutErrorKind.sessionExpired) {
+          unawaited(load(showSpinner: false));
+        }
       }
       return result;
     } finally {
@@ -816,7 +853,7 @@ class BuyerOrdersController extends ChangeNotifier {
         );
       }
     }
-    if (lastError != null) throw lastError!;
+    if (lastError != null) throw lastError;
     return null;
   }
 

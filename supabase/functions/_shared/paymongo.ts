@@ -500,34 +500,408 @@ export function basicAuthHeader(secretKey: string): string {
   return `Basic ${btoa(`${secretKey.trim()}:`)}`;
 }
 
+export function redactPaymongoSecrets(text: string): string {
+  return text
+    .replace(/\b(?:sk|pk)_(?:live|test)_[A-Za-z0-9*._-]+/gi, "[REDACTED_API_KEY]")
+    .replace(/\bwhsk_[A-Za-z0-9*._-]+/gi, "[REDACTED_WEBHOOK_SECRET]")
+    .replace(/\b(Basic|Bearer)\s+[A-Za-z0-9+/=._-]+/gi, "$1 [REDACTED]");
+}
+
+export type PaymongoSecretInspection = {
+  present: boolean;
+  trimmed: string;
+  keyMode: "live" | "test" | "unknown";
+  isPublishableKey: boolean;
+  hasWrappingQuotes: boolean;
+  hasWhitespaceMismatch: boolean;
+  hasInternalWhitespace: boolean;
+  formatIssue:
+    | "missing"
+    | "wrapping_quotes"
+    | "internal_whitespace"
+    | "publishable_key_used"
+    | "unexpected_key_prefix"
+    | null;
+  length: number;
+};
+
+/**
+ * Inspects PAYMONGO_SECRET_KEY formatting without ever exposing secret characters.
+ */
+export function inspectPaymongoSecret(
+  rawSecret: string | null | undefined,
+): PaymongoSecretInspection {
+  const raw = rawSecret ?? "";
+  const trimmed = raw.trim();
+  const hasWhitespaceMismatch = raw.length > 0 && raw !== trimmed;
+  if (!trimmed) {
+    return {
+      present: false,
+      trimmed: "",
+      keyMode: "unknown",
+      isPublishableKey: false,
+      hasWrappingQuotes: false,
+      hasWhitespaceMismatch,
+      hasInternalWhitespace: false,
+      formatIssue: "missing",
+      length: 0,
+    };
+  }
+  const hasWrappingQuotes =
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
+    trimmed.startsWith('"') ||
+    trimmed.startsWith("'");
+  const hasInternalWhitespace = /\s/.test(trimmed);
+  const isPublishableKey =
+    trimmed.startsWith("pk_live_") || trimmed.startsWith("pk_test_");
+  const keyMode: "live" | "test" | "unknown" = trimmed.startsWith("sk_live_")
+    ? "live"
+    : trimmed.startsWith("sk_test_")
+    ? "test"
+    : "unknown";
+
+  let formatIssue: PaymongoSecretInspection["formatIssue"] = null;
+  if (hasWrappingQuotes) {
+    formatIssue = "wrapping_quotes";
+  } else if (hasInternalWhitespace) {
+    formatIssue = "internal_whitespace";
+  } else if (isPublishableKey) {
+    formatIssue = "publishable_key_used";
+  } else if (keyMode === "unknown") {
+    formatIssue = "unexpected_key_prefix";
+  }
+
+  return {
+    present: true,
+    trimmed,
+    keyMode,
+    isPublishableKey,
+    hasWrappingQuotes,
+    hasWhitespaceMismatch,
+    hasInternalWhitespace,
+    formatIssue,
+    length: trimmed.length,
+  };
+}
+
+export type PaymongoCreateFailureClassification = {
+  httpStatus: number;
+  errorCode:
+    | "payment_provider_auth_failed"
+    | "paymongo_rejected"
+    | "payment_provider_unavailable"
+    | "payment_init_failed";
+  buyerMessage: string;
+  providerCode: string | null;
+  providerDetail: string | null;
+};
+
+export function extractPaymongoErrorInfo(rawBody: string): {
+  code: string | null;
+  detail: string | null;
+} {
+  try {
+    const parsed = JSON.parse(rawBody) as Record<string, unknown>;
+    const errors = parsed?.errors;
+    if (Array.isArray(errors) && errors.length > 0) {
+      const first = asRecord(errors[0]);
+      const rawCode = readString(first?.code);
+      const rawDetail = readString(first?.detail);
+      return {
+        code: rawCode ? redactPaymongoSecrets(rawCode) : null,
+        detail: rawDetail ? redactPaymongoSecrets(rawDetail) : null,
+      };
+    }
+  } catch {
+    // Non-JSON response body from upstream gateway.
+  }
+  return { code: null, detail: null };
+}
+
+export type PaymongoAuthDiagnostic = {
+  diagnosis:
+    | "key_revoked_or_not_found"
+    | "key_valid_qrph_disabled"
+    | "checkout_gateway_rejected_active_key"
+    | "provider_auth_error"
+    | "diagnostic_unreachable";
+  capabilitiesStatus: number | null;
+  capabilitiesCode: string | null;
+  capabilitiesDetail: string | null;
+  qrphEnabled: boolean | null;
+  coreAuthStatus: number | null;
+  coreAuthCode: string | null;
+  coreAuthDetail: string | null;
+};
+
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * When PayMongo's `/v2/checkout_sessions` gateway rejects a request with 401/403
+ * (often masked behind `network_error: Received non-200 response: 404`),
+ * runs a fast read-only probe against PayMongo's core API so server logs show
+ * whether the key is revoked/missing (`api_key_not_found`), invalid, or active
+ * with disabled QR Ph capability.
+ */
+export async function diagnosePaymongoAuthFailure(
+  secretKey: string,
+  opts?: { fetchImpl?: FetchLike; timeoutMs?: number },
+): Promise<PaymongoAuthDiagnostic> {
+  const doFetch = opts?.fetchImpl ?? fetch;
+  const timeoutMs = opts?.timeoutMs ?? 4000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let capabilitiesStatus: number | null = null;
+  let capabilitiesCode: string | null = null;
+  let capabilitiesDetail: string | null = null;
+  let qrphEnabled: boolean | null = null;
+  let coreAuthStatus: number | null = null;
+  let coreAuthCode: string | null = null;
+  let coreAuthDetail: string | null = null;
+
+  try {
+    const capRes = await doFetch(
+      "https://api.paymongo.com/v1/merchants/capabilities/payment_methods",
+      {
+        method: "GET",
+        signal: controller.signal,
+        headers: {
+          Authorization: basicAuthHeader(secretKey),
+          Accept: "application/json",
+        },
+      },
+    );
+    capabilitiesStatus = capRes.status;
+    const capText = await capRes.text();
+    if (capRes.ok) {
+      try {
+        const capJson = JSON.parse(capText) as unknown;
+        const dataList: unknown[] = Array.isArray(capJson)
+          ? capJson
+          : Array.isArray((capJson as Record<string, unknown>)?.data)
+          ? ((capJson as Record<string, unknown>).data as unknown[])
+          : [];
+        const types = new Set<string>();
+        for (const entry of dataList) {
+          if (typeof entry === "string") {
+            const normalized = entry.trim().toLowerCase();
+            if (normalized) types.add(normalized);
+            continue;
+          }
+          const rec = asRecord(entry);
+          const attrs = asRecord(rec?.attributes) ?? rec;
+          const t = (readString(attrs?.type) ?? readString(rec?.id) ?? "")
+            .toLowerCase();
+          if (t) types.add(t);
+        }
+        qrphEnabled = types.has("qrph");
+      } catch {
+        qrphEnabled = null;
+      }
+      return {
+        diagnosis: qrphEnabled === false
+          ? "key_valid_qrph_disabled"
+          : "checkout_gateway_rejected_active_key",
+        capabilitiesStatus,
+        capabilitiesCode: null,
+        capabilitiesDetail: null,
+        qrphEnabled,
+        coreAuthStatus: null,
+        coreAuthCode: null,
+        coreAuthDetail: null,
+      };
+    }
+
+    const capInfo = extractPaymongoErrorInfo(capText);
+    capabilitiesCode = capInfo.code;
+    capabilitiesDetail = capInfo.detail?.slice(0, 200) ?? null;
+
+    if (capRes.status === 401 || capRes.status === 403) {
+      const piRes = await doFetch(
+        "https://api.paymongo.com/v1/payment_intents/pi_000000000000000000000000",
+        {
+          method: "GET",
+          signal: controller.signal,
+          headers: {
+            Authorization: basicAuthHeader(secretKey),
+            Accept: "application/json",
+          },
+        },
+      );
+      coreAuthStatus = piRes.status;
+      const piText = await piRes.text();
+      const piInfo = extractPaymongoErrorInfo(piText);
+      coreAuthCode = piInfo.code;
+      coreAuthDetail = piInfo.detail?.slice(0, 200) ?? null;
+    }
+
+    const lowerCore = (coreAuthCode ?? "").toLowerCase();
+    const lowerCap = (capabilitiesCode ?? "").toLowerCase();
+    const isRevokedOrMissing = lowerCore === "api_key_not_found" ||
+      lowerCore === "authentication_invalid" ||
+      lowerCap === "api_key_not_found" ||
+      lowerCap === "authentication_invalid" ||
+      lowerCap === "access_denied";
+
+    return {
+      diagnosis: isRevokedOrMissing
+        ? "key_revoked_or_not_found"
+        : "provider_auth_error",
+      capabilitiesStatus,
+      capabilitiesCode,
+      capabilitiesDetail,
+      qrphEnabled,
+      coreAuthStatus,
+      coreAuthCode,
+      coreAuthDetail,
+    };
+  } catch {
+    return {
+      diagnosis: capabilitiesStatus == null
+        ? "diagnostic_unreachable"
+        : "provider_auth_error",
+      capabilitiesStatus,
+      capabilitiesCode,
+      capabilitiesDetail,
+      qrphEnabled,
+      coreAuthStatus,
+      coreAuthCode,
+      coreAuthDetail,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Classifies non-2xx responses from PayMongo Checkout Sessions API into safe
+ * buyer-facing messages + machine-readable error codes without leaking secrets
+ * or raw upstream payloads to clients.
+ */
+export function classifyPaymongoCreateSessionFailure(
+  status: number,
+  rawBody: string,
+): PaymongoCreateFailureClassification {
+  const { code: providerCode, detail: providerDetail } =
+    extractPaymongoErrorInfo(rawBody);
+  const lowerCode = (providerCode ?? "").toLowerCase();
+  const lowerDetail = (providerDetail ?? "").toLowerCase();
+
+  if (status === 401 || status === 403) {
+    return {
+      httpStatus: 503,
+      errorCode: "payment_provider_auth_failed",
+      buyerMessage:
+        "Online payment is temporarily unavailable. Please try again later.",
+      providerCode,
+      providerDetail,
+    };
+  }
+
+  if (status === 400 || status === 422) {
+    if (
+      lowerCode === "parameter_below_minimum" ||
+      lowerDetail.includes("minimum")
+    ) {
+      return {
+        httpStatus: 422,
+        errorCode: "paymongo_rejected",
+        buyerMessage:
+          "This order total is below the minimum amount accepted for QR Ph payment.",
+        providerCode,
+        providerDetail,
+      };
+    }
+    if (
+      lowerDetail.includes("qrph") ||
+      lowerDetail.includes("payment_method")
+    ) {
+      return {
+        httpStatus: 422,
+        errorCode: "paymongo_rejected",
+        buyerMessage:
+          "QR Ph payment is currently unavailable for this checkout. Please try again later.",
+        providerCode,
+        providerDetail,
+      };
+    }
+    return {
+      httpStatus: 422,
+      errorCode: "paymongo_rejected",
+      buyerMessage:
+        "Your payment could not be accepted by the payment provider. Check your order details and try again.",
+      providerCode,
+      providerDetail,
+    };
+  }
+
+  if (status === 429 || status >= 500) {
+    return {
+      httpStatus: 502,
+      errorCode: "payment_provider_unavailable",
+      buyerMessage:
+        "The payment service is busy right now. Please try again in a moment.",
+      providerCode,
+      providerDetail,
+    };
+  }
+
+  return {
+    httpStatus: 502,
+    errorCode: "payment_init_failed",
+    buyerMessage:
+      "We could not start your payment right now. Your order has not been charged—please try again.",
+    providerCode,
+    providerDetail,
+  };
+}
+
+const PAYMONGO_CHECKOUT_V1_URL = "https://api.paymongo.com/v1/checkout_sessions";
 const PAYMONGO_CHECKOUT_URL = "https://api.paymongo.com/v2/checkout_sessions";
 
 /** Loads a checkout session from PayMongo before expiring or reconciling. */
 export async function fetchPaymongoCheckoutSession(
   secretKey: string,
   sessionId: string,
+  opts?: { fetchImpl?: FetchLike },
 ): Promise<CheckoutSessionOutcome | null> {
   const id = sessionId.trim();
   if (!id.startsWith("cs_")) return null;
-  let response: Response;
-  try {
-    response = await fetch(`${PAYMONGO_CHECKOUT_URL}/${id}`, {
-      method: "GET",
-      headers: {
-        Authorization: basicAuthHeader(secretKey),
-        Accept: "application/json",
-      },
-    });
-  } catch {
-    return null;
+  const doFetch = opts?.fetchImpl ?? fetch;
+  const headers = {
+    Authorization: basicAuthHeader(secretKey),
+    Accept: "application/json",
+  };
+
+  // PayMongo Checkout V2 sessions are retrieved via /v1/checkout_sessions/{id}.
+  for (const baseUrl of [PAYMONGO_CHECKOUT_V1_URL, PAYMONGO_CHECKOUT_URL]) {
+    let response: Response;
+    try {
+      response = await doFetch(`${baseUrl}/${id}`, {
+        method: "GET",
+        headers,
+      });
+    } catch {
+      return null;
+    }
+    if (response.status === 404) {
+      await response.body?.cancel();
+      continue;
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      return null;
+    }
+    try {
+      const payload = await response.json();
+      return checkoutSessionOutcome(payload);
+    } catch {
+      return null;
+    }
   }
-  if (!response.ok) return null;
-  try {
-    const payload = await response.json();
-    return checkoutSessionOutcome(payload);
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 /**
@@ -537,11 +911,13 @@ export async function fetchPaymongoCheckoutSession(
 export async function expirePaymongoCheckoutSessionIfSafe(
   secretKey: string,
   sessionId: string,
+  opts?: { fetchImpl?: FetchLike },
 ): Promise<void> {
   const id = sessionId.trim();
   if (!id.startsWith("cs_")) return;
+  const doFetch = opts?.fetchImpl ?? fetch;
 
-  const current = await fetchPaymongoCheckoutSession(secretKey, id);
+  const current = await fetchPaymongoCheckoutSession(secretKey, id, opts);
   if (current?.outcome === "paid") {
     console.error(
       "skip expire: checkout session already paid",
@@ -557,15 +933,21 @@ export async function expirePaymongoCheckoutSessionIfSafe(
     return;
   }
 
-  try {
-    await fetch(`${PAYMONGO_CHECKOUT_URL}/${id}/expire`, {
-      method: "POST",
-      headers: {
-        Authorization: basicAuthHeader(secretKey),
-        Accept: "application/json",
-      },
-    });
-  } catch {
-    console.error("expire previous checkout session failed");
+  for (const baseUrl of [PAYMONGO_CHECKOUT_V1_URL, PAYMONGO_CHECKOUT_URL]) {
+    try {
+      const res = await doFetch(`${baseUrl}/${id}/expire`, {
+        method: "POST",
+        headers: {
+          Authorization: basicAuthHeader(secretKey),
+          Accept: "application/json",
+        },
+      });
+      await res.body?.cancel();
+      if (res.status === 404) continue;
+      return;
+    } catch {
+      console.error("expire previous checkout session failed");
+      return;
+    }
   }
 }

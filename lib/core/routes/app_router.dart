@@ -344,7 +344,7 @@ GoRouter createMobileAppRouter({
         redirect: (_, state) {
           final id = state.pathParameters['id'];
           if (id == null || id.isEmpty) return RouteNames.checkout;
-          return '${RouteNames.checkout}?product=$id';
+          return RouteNames.checkoutFor(productId: id, buyNow: true);
         },
       ),
       GoRoute(

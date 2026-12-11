@@ -21,6 +21,7 @@ class PaymentCheckoutBody extends StatelessWidget {
     this.groupOrders = const [],
     required this.confirming,
     this.statusUnverified = false,
+    this.paymentStartError,
     required this.isAbandoning,
     required this.isSavingAddress,
     required this.windowOpen,
@@ -37,6 +38,7 @@ class PaymentCheckoutBody extends StatelessWidget {
   final List<OrderModel> groupOrders;
   final bool confirming;
   final bool statusUnverified;
+  final String? paymentStartError;
   final bool isAbandoning;
   final bool isSavingAddress;
   final bool windowOpen;
@@ -148,6 +150,7 @@ class PaymentCheckoutBody extends StatelessWidget {
           totalLabel: totalLabel,
           confirming: confirming,
           statusUnverified: statusUnverified,
+          paymentStartError: paymentStartError,
           hasAddress: _hasValidDeliveryAddress,
           windowOpen: windowOpen,
           isAbandoning: isAbandoning,
@@ -632,6 +635,7 @@ class _PaymentStickyBar extends StatelessWidget {
     required this.totalLabel,
     required this.confirming,
     required this.statusUnverified,
+    this.paymentStartError,
     required this.hasAddress,
     required this.windowOpen,
     required this.isAbandoning,
@@ -646,6 +650,7 @@ class _PaymentStickyBar extends StatelessWidget {
   final String totalLabel;
   final bool confirming;
   final bool statusUnverified;
+  final String? paymentStartError;
   final bool hasAddress;
   final bool windowOpen;
   final bool isAbandoning;
@@ -682,6 +687,48 @@ class _PaymentStickyBar extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (!confirming &&
+                paymentStartError != null &&
+                paymentStartError!.trim().isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.error.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppColors.error.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 1),
+                      child: Icon(
+                        Icons.error_outline_rounded,
+                        size: 16,
+                        color: AppColors.error,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        paymentStartError!.trim(),
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.error,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             if (!confirming) ...[
               Row(
                 children: [

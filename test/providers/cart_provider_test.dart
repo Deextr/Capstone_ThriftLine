@@ -79,7 +79,10 @@ void main() {
   });
 
   test('checkout route keeps Buy Now separate from a multi-item cart', () {
-    expect(RouteNames.checkoutFor(productId: 'one'), '/checkout?product=one');
+    expect(
+      RouteNames.checkoutFor(productId: 'one', buyNow: true),
+      '/checkout?product=one&source=buy_now',
+    );
     expect(
       RouteNames.checkoutFor(productIds: ['a', 'b']),
       '/checkout?products=a,b',

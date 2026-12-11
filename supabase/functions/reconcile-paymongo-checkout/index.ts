@@ -3,8 +3,10 @@ import { corsHeaders, json } from "../_shared/cors.ts";
 import {
   basicAuthHeader,
   checkoutSessionOutcome,
-  reconcileHostedCheckoutOutcome,
+  extractPaymongoErrorInfo,
+  inspectPaymongoSecret,
   paymentIntentIdFromCheckout,
+  reconcileHostedCheckoutOutcome,
   type CheckoutSessionOutcome,
 } from "../_shared/paymongo.ts";
 
@@ -38,6 +40,7 @@ function betterOutcome(
 async function paymongoGet(
   secret: string,
   path: string,
+  ctx?: { requestId: string; orderId: string; keyMode: string },
 ): Promise<unknown | null> {
   const res = await fetch(`${PAYMONGO_API}${path}`, {
     headers: {
@@ -45,9 +48,26 @@ async function paymongoGet(
       Accept: "application/json",
     },
   });
-  if (!res.ok) return null;
+  const text = await res.text();
+  if (!res.ok) {
+    if (res.status !== 404) {
+      const info = extractPaymongoErrorInfo(text);
+      console.error(JSON.stringify({
+        fn: "reconcile-paymongo-checkout",
+        request_id: ctx?.requestId ?? null,
+        op: "paymongo_get",
+        order_id: ctx?.orderId ?? null,
+        path,
+        key_mode: ctx?.keyMode ?? null,
+        paymongo_status: res.status,
+        provider_code: info.code,
+        provider_detail: info.detail?.slice(0, 200) ?? null,
+      }));
+    }
+    return null;
+  }
   try {
-    return await res.json();
+    return JSON.parse(text);
   } catch {
     return null;
   }
@@ -56,14 +76,16 @@ async function paymongoGet(
 async function readPaymongoCheckout(
   secret: string,
   sessionId: string,
+  ctx?: { requestId: string; orderId: string; keyMode: string },
 ): Promise<CheckoutSessionOutcome> {
   let parsed = checkoutSessionOutcome(null);
   let sessionPayload: unknown = null;
-  let v1: unknown = null;
-  const v2 = await paymongoGet(secret, `/v2/checkout_sessions/${sessionId}`);
-  if (v2) {
-    sessionPayload = v2;
-    parsed = betterOutcome(parsed, checkoutSessionOutcome(v2));
+  let v2: unknown = null;
+  // PayMongo Checkout V2 sessions are retrieved via GET /v1/checkout_sessions/{id}.
+  const v1 = await paymongoGet(secret, `/v1/checkout_sessions/${sessionId}`, ctx);
+  if (v1) {
+    sessionPayload = v1;
+    parsed = betterOutcome(parsed, checkoutSessionOutcome(v1));
   }
   const terminal = (o: CheckoutSessionOutcome["outcome"]) =>
     o === "paid" || o === "failed" || o === "expired";
@@ -76,6 +98,7 @@ async function readPaymongoCheckout(
     const intent = await paymongoGet(
       secret,
       `/v1/payment_intents/${intentId}`,
+      ctx,
     );
     if (intent) {
       parsed = betterOutcome(parsed, checkoutSessionOutcome(intent));
@@ -83,13 +106,13 @@ async function readPaymongoCheckout(
   }
 
   if (!terminal(parsed.outcome)) {
-    await enrichFromPaymentIntent(v2);
+    await enrichFromPaymentIntent(v1);
   }
-  if (!terminal(parsed.outcome)) {
-    v1 = await paymongoGet(secret, `/v1/checkout_sessions/${sessionId}`);
-    if (v1) {
-      sessionPayload = sessionPayload ?? v1;
-      parsed = betterOutcome(parsed, checkoutSessionOutcome(v1));
+  if (!terminal(parsed.outcome) && !v1) {
+    v2 = await paymongoGet(secret, `/v2/checkout_sessions/${sessionId}`, ctx);
+    if (v2) {
+      sessionPayload = sessionPayload ?? v2;
+      parsed = betterOutcome(parsed, checkoutSessionOutcome(v2));
     }
   }
   if (!terminal(parsed.outcome)) {
@@ -278,6 +301,8 @@ function effectiveOutcome(
 }
 
 Deno.serve(async (req) => {
+  const requestId = req.headers.get("x-request-id")?.trim() ||
+    crypto.randomUUID();
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -288,9 +313,21 @@ Deno.serve(async (req) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  const paymongoSecret = (Deno.env.get("PAYMONGO_SECRET_KEY") ?? "").trim();
+  const secretInfo = inspectPaymongoSecret(Deno.env.get("PAYMONGO_SECRET_KEY"));
+  const paymongoSecret = secretInfo.formatIssue === null
+    ? secretInfo.trimmed
+    : "";
   if (!supabaseUrl || !anonKey || !serviceKey) {
     return json(500, { success: false, error: "Missing Supabase configuration" });
+  }
+  if (!secretInfo.present || secretInfo.formatIssue !== null) {
+    console.error(JSON.stringify({
+      fn: "reconcile-paymongo-checkout",
+      request_id: requestId,
+      op: "secret_validation",
+      format_issue: secretInfo.formatIssue,
+      key_mode: secretInfo.keyMode,
+    }));
   }
 
   const authHeader = req.headers.get("Authorization") ?? "";
@@ -391,9 +428,19 @@ Deno.serve(async (req) => {
   let parsed = checkoutSessionOutcome(null);
   if (sessionId.startsWith("cs_") && paymongoSecret) {
     try {
-      parsed = await readPaymongoCheckout(paymongoSecret, sessionId);
+      parsed = await readPaymongoCheckout(paymongoSecret, sessionId, {
+        requestId,
+        orderId,
+        keyMode: secretInfo.keyMode,
+      });
     } catch {
-      console.error("paymongo session reconcile failed");
+      console.error(JSON.stringify({
+        fn: "reconcile-paymongo-checkout",
+        request_id: requestId,
+        op: "paymongo_reconcile",
+        order_id: orderId,
+        msg: "paymongo session reconcile failed",
+      }));
     }
   }
 

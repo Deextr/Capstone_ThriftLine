@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/routes/paymongo_return_coordinator.dart';
 import '../../../../widgets/thrift_widgets.dart';
 import '../../controllers/buyer_orders_controller.dart';
+import '../../data/checkout_payment_errors.dart';
 import '../../data/paymongo_checkout.dart';
 
 class PayNowButton extends StatelessWidget {
@@ -23,11 +24,16 @@ class PayNowButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = context.watch<BuyerOrdersController>();
     final busy = controller.isStartingPayment || controller.isConfirmingPayment;
+    final hasStartError =
+        controller.paymentStartError != null &&
+        controller.paymentStartError!.trim().isNotEmpty;
     return ThriftButton(
       label: controller.isStartingPayment
           ? 'Opening PayMongo…'
           : controller.isConfirmingPayment
           ? 'Checking payment status...'
+          : hasStartError
+          ? 'Try paying $amountLabel again'
           : 'Pay $amountLabel with QR Ph',
       isLoading: busy,
       expand: expand,
@@ -85,7 +91,8 @@ Future<void> startPaymongoPayment({
 
   showThriftSnackBar(
     context,
-    result.error ?? 'Unable to start payment right now. Please try again.',
+    result.error ??
+        buyerFacingPaymentStartError(null, errorCode: result.errorCode),
     isError: true,
   );
 }

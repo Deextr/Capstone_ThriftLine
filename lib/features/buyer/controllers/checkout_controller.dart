@@ -127,7 +127,11 @@ class CheckoutController extends ChangeNotifier {
 
   double get total => checkoutGroupsTotal(checkoutShops);
 
-  bool get hasUnpaidCheckouts => _awaitingPayment.isNotEmpty;
+  /// Genuine unpaid winning-auction obligations that block new checkouts.
+  bool get hasUnpaidAuctionObligation => _awaitingPayment.isNotEmpty;
+
+  /// Kept for compatibility — true ONLY for genuine unpaid auction obligations.
+  bool get hasUnpaidCheckouts => hasUnpaidAuctionObligation;
 
   bool get canSubmit =>
       selectedItems.isNotEmpty &&
@@ -222,8 +226,10 @@ class CheckoutController extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
     try {
-      // Do not restore abandoned checkouts here — that can void a pending order
-      // the buyer is still reviewing or paying for (see order_query.dart).
+      // Release abandoned session-less fixed-price checkouts before loading
+      // cart and obligations. Live PayMongo sessions, paid orders, and auctions
+      // are protected server-side.
+      await restoreAbandonedFixedPriceCheckouts(_supabase);
       await syncMyUnpaidCheckouts(_supabase);
       await _cart.refresh();
       await _loadAwaitingPayment();
@@ -253,12 +259,8 @@ class CheckoutController extends ChangeNotifier {
     }
     try {
       final orders = await fetchOrdersForBuyer(_supabase, buyerId);
-      _awaitingPayment = buyerAwaitingPayment(orders);
-      _pendingFixedPriceCheckouts = orders
-          .where(
-            (order) => order.needsBuyerPayment && !order.isAuctionObligation,
-          )
-          .toList();
+      _awaitingPayment = buyerUnpaidAuctionObligations(orders);
+      _pendingFixedPriceCheckouts = buyerPendingFixedPriceCheckouts(orders);
     } catch (e) {
       debugPrint('CheckoutController awaiting payment error: $e');
       _awaitingPayment = [];
@@ -288,22 +290,34 @@ class CheckoutController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Cancels an unpaid pending checkout, restoring its items to the cart.
+  /// Cancels an unpaid pending fixed-price checkout, restoring cart items when
+  /// the checkout came from the cart (never cancels auction obligations).
   Future<String?> cancelUnpaidCheckout(String orderId) async {
     if (_isCancellingCheckout) return null;
+    if (_awaitingPayment.any((order) => order.id == orderId)) {
+      return 'Auction wins cannot be cancelled here. Open your auction order to pay.';
+    }
+    OrderModel? target;
+    for (final order in _pendingFixedPriceCheckouts) {
+      if (order.id == orderId) {
+        target = order;
+        break;
+      }
+    }
+    final restoreCart = !(target?.isBuyNowCheckout ?? false);
     _isCancellingCheckout = true;
     notifyListeners();
     try {
       final rpcRes = await _supabase.client.rpc(
         'abandon_unpaid_checkout',
-        params: {'p_order_id': orderId, 'p_restore_cart': true},
+        params: {'p_order_id': orderId, 'p_restore_cart': restoreCart},
       );
       if (!supabaseRpcSuccess(rpcRes)) {
         final finalized = await finalizeMyPaymongoCheckout(
           _supabase,
           orderId: orderId,
           clientOutcome: 'cancel',
-          restoreCart: true,
+          restoreCart: restoreCart,
         );
         if (finalized.isPaid) {
           return 'This order was already paid.';
@@ -328,17 +342,22 @@ class CheckoutController extends ChangeNotifier {
     }
   }
 
-  /// Cancels all unpaid pending checkouts, restoring all items to the cart.
+  /// Cancels all unpaid pending fixed-price checkouts (never auction wins).
   Future<String?> cancelAllUnpaidCheckouts() async {
-    if (_isCancellingCheckout || _awaitingPayment.isEmpty) return null;
+    if (_isCancellingCheckout || _pendingFixedPriceCheckouts.isEmpty) {
+      return null;
+    }
     _isCancellingCheckout = true;
     notifyListeners();
     try {
-      final ordersToCancel = List<OrderModel>.from(_awaitingPayment);
+      final ordersToCancel = List<OrderModel>.from(_pendingFixedPriceCheckouts);
       for (final order in ordersToCancel) {
         await _supabase.client.rpc(
           'abandon_unpaid_checkout',
-          params: {'p_order_id': order.id, 'p_restore_cart': true},
+          params: {
+            'p_order_id': order.id,
+            'p_restore_cart': !order.isBuyNowCheckout,
+          },
         );
       }
       await _cart.refresh();
@@ -446,7 +465,16 @@ class CheckoutController extends ChangeNotifier {
       final rpcRes = await _supabase.client.rpc(rpcName, params: params);
       if (!supabaseRpcSuccess(rpcRes)) {
         final map = supabaseRpcMap(rpcRes);
+        if (map?['code'] == 'auction_payment_due') {
+          await _loadAwaitingPayment();
+          final error = map?['error']?.toString().trim().isNotEmpty == true
+              ? map!['error'].toString().trim()
+              : 'You have an auction win that still needs payment. Pay that first.';
+          _errorMessage = error;
+          return (orderId: null, count: 0, error: error);
+        }
         if (map?['code'] == 'existing_unpaid_checkout') {
+          await _loadAwaitingPayment();
           final existingId = map?['order_id']?.toString();
           final error = existingId != null && existingId.isNotEmpty
               ? '${map?['error'] ?? 'You already have an unpaid checkout for this item.'} Open your pending payment to continue.'

@@ -134,7 +134,7 @@ class _BuyNowScreenState extends State<BuyNowScreen> {
     }
     if (!mounted) return;
     setState(() => _submitting = false);
-    context.push('${RouteNames.checkout}?product=${product.id}');
+    context.push(RouteNames.checkoutFor(productId: product.id, buyNow: true));
   }
 
   @override

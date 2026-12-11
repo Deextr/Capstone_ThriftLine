@@ -8,12 +8,26 @@ import '../../../../core/routes/route_names.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../models/order_model.dart';
 import '../../../../widgets/thrift_widgets.dart';
+import '../../domain/checkout_origin.dart';
 import 'payment_deadline_text.dart';
 
 class AwaitingPaymentTile extends StatelessWidget {
   const AwaitingPaymentTile({super.key, required this.order});
 
   final OrderModel order;
+
+  String _paymentRoute() {
+    if (order.isAuctionObligation) {
+      return RouteNames.paymentForOrder(order.id);
+    }
+    return RouteNames.paymentForOrder(
+      order.id,
+      checkoutSource: order.isBuyNowCheckout
+          ? CheckoutOrigin.buyNow.routeValue
+          : CheckoutOrigin.cart.routeValue,
+      productId: order.isBuyNowCheckout ? order.productId : null,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,9 +42,7 @@ class AwaitingPaymentTile extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: ThriftCard(
         padding: const EdgeInsets.all(14),
-        onTap: expired
-            ? null
-            : () => context.push(RouteNames.paymentForOrder(order.id)),
+        onTap: expired ? null : () => context.push(_paymentRoute()),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -134,8 +146,7 @@ class AwaitingPaymentTile extends StatelessWidget {
                 width: double.infinity,
                 height: 40,
                 child: ElevatedButton(
-                  onPressed: () =>
-                      context.push(RouteNames.paymentForOrder(order.id)),
+                  onPressed: () => context.push(_paymentRoute()),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,

@@ -59,6 +59,7 @@ async function applyRefundEvent(
   return json(200, { success: true, refund_updates: applied });
 }
 
+const PAYMONGO_CHECKOUT_V1_URL = "https://api.paymongo.com/v1/checkout_sessions";
 const PAYMONGO_CHECKOUT_URL = "https://api.paymongo.com/v2/checkout_sessions";
 
 async function enrichFromCheckoutSession(
@@ -66,35 +67,45 @@ async function enrichFromCheckoutSession(
   event: PaymongoEvent,
 ): Promise<PaymongoEvent> {
   if (event.amountCentavos != null || !event.sessionId) return event;
-  try {
-    const res = await fetch(`${PAYMONGO_CHECKOUT_URL}/${event.sessionId}`, {
-      headers: {
-        Authorization: basicAuthHeader(secret),
-        Accept: "application/json",
-      },
-    });
-    if (!res.ok) return event;
-    const payload = await res.json();
-    const parsed = parsePaymongoEvent({
-      data: {
-        id: event.eventKey,
-        type: event.eventType,
-        data: payload.data,
-      },
-    });
-    if (!parsed) return event;
-    return {
-      ...event,
-      sessionId: parsed.sessionId ?? event.sessionId,
-      paymentId: parsed.paymentId ?? event.paymentId,
-      amountCentavos: parsed.amountCentavos ?? event.amountCentavos,
-      currency: parsed.currency || event.currency,
-      metadataOrderId: parsed.metadataOrderId ?? event.metadataOrderId,
-    };
-  } catch {
-    console.error("paymongo checkout session lookup failed");
-    return event;
+  for (const baseUrl of [PAYMONGO_CHECKOUT_V1_URL, PAYMONGO_CHECKOUT_URL]) {
+    try {
+      const res = await fetch(`${baseUrl}/${event.sessionId}`, {
+        headers: {
+          Authorization: basicAuthHeader(secret),
+          Accept: "application/json",
+        },
+      });
+      if (res.status === 404) {
+        await res.body?.cancel();
+        continue;
+      }
+      if (!res.ok) {
+        await res.body?.cancel();
+        return event;
+      }
+      const payload = await res.json();
+      const parsed = parsePaymongoEvent({
+        data: {
+          id: event.eventKey,
+          type: event.eventType,
+          data: payload.data,
+        },
+      });
+      if (!parsed) return event;
+      return {
+        ...event,
+        sessionId: parsed.sessionId ?? event.sessionId,
+        paymentId: parsed.paymentId ?? event.paymentId,
+        amountCentavos: parsed.amountCentavos ?? event.amountCentavos,
+        currency: parsed.currency || event.currency,
+        metadataOrderId: parsed.metadataOrderId ?? event.metadataOrderId,
+      };
+    } catch {
+      console.error("paymongo checkout session lookup failed");
+      return event;
+    }
   }
+  return event;
 }
 
 Deno.serve(async (req) => {

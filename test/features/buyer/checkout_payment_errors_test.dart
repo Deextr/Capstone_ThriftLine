@@ -20,5 +20,74 @@ void main() {
         'We could not prepare your payment. Please try again in a moment.',
       );
     });
+
+    test(
+      'distinguishes error categories without leaking raw provider payloads',
+      () {
+        expect(
+          classifyPaymentStartError(
+            errorCode: 'payment_provider_auth_failed',
+            statusCode: 503,
+          ),
+          PaymongoCheckoutErrorKind.providerConfigUnavailable,
+        );
+        final raw401Leak = buyerFacingPaymentStartError(
+          'paymongo create session failed 401 {"errors":[{"code":"network_error","detail":"Received non-200 response: 404"}]}',
+          errorCode: 'payment_provider_auth_failed',
+          statusCode: 503,
+        );
+        expect(raw401Leak, contains('temporarily unavailable'));
+        expect(raw401Leak.contains('401'), isFalse);
+        expect(raw401Leak.contains('404'), isFalse);
+        expect(raw401Leak.toLowerCase().contains('paymongo'), isFalse);
+
+        expect(
+          classifyPaymentStartError(
+            errorCode: 'payment_network_error',
+            statusCode: 504,
+          ),
+          PaymongoCheckoutErrorKind.temporaryNetwork,
+        );
+        expect(
+          classifyPaymentStartError(
+            errorCode: 'paymongo_rejected',
+            statusCode: 422,
+          ),
+          PaymongoCheckoutErrorKind.paymongoRejected,
+        );
+        expect(
+          classifyPaymentStartError(
+            errorCode: 'unauthenticated',
+            statusCode: 401,
+          ),
+          PaymongoCheckoutErrorKind.authFailure,
+        );
+        expect(
+          classifyPaymentStartError(
+            errorCode: 'checkout_session_expired',
+            statusCode: 400,
+          ),
+          PaymongoCheckoutErrorKind.sessionExpired,
+        );
+        expect(
+          classifyPaymentStartError(
+            errorCode: 'existing_payment_obligation',
+            statusCode: 409,
+          ),
+          PaymongoCheckoutErrorKind.existingObligation,
+        );
+        expect(
+          classifyPaymentStartError(
+            errorCode: 'invalid_checkout_info',
+            statusCode: 400,
+          ),
+          PaymongoCheckoutErrorKind.invalidCheckoutInfo,
+        );
+        expect(
+          classifyPaymentStartError(statusCode: 500),
+          PaymongoCheckoutErrorKind.backendError,
+        );
+      },
+    );
   });
 }

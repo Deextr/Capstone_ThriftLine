@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:thriftline/features/seller/domain/seller_id_type.dart';
+import 'package:thriftline/features/seller/presentation/widgets/face_selfie_verification_step.dart';
 import 'package:thriftline/features/seller/presentation/widgets/seller_id_type_list.dart';
 import 'package:thriftline/features/seller/presentation/widgets/terms_acceptance_note.dart';
 
@@ -75,4 +76,22 @@ void main() {
     await tester.tap(find.text("Driver's License"));
     expect(picked, SellerIdType.driversLicense);
   });
+
+  testWidgets(
+    'face verification success asks the applicant to submit, not add history',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FaceSelfieVerificationStep(completed: true, onRetake: () {}),
+          ),
+        ),
+      );
+
+      expect(find.text('Face check passed'), findsOneWidget);
+      expect(find.textContaining('Submit your application'), findsOneWidget);
+      expect(find.textContaining('previous transaction'), findsNothing);
+      expect(find.textContaining("I'm new to selling"), findsNothing);
+    },
+  );
 }

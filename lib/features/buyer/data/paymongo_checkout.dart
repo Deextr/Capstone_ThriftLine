@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/supabase_service.dart';
+import '../../../core/utils/supabase_errors.dart';
 import '../../../core/utils/supabase_rpc.dart';
 import '../../auth/domain/auth_error.dart';
 import 'checkout_payment_errors.dart';
@@ -47,6 +48,8 @@ class PaymongoCheckoutResult {
     this.checkoutUrl,
     this.sessionId,
     this.error,
+    this.errorCode,
+    this.errorKind,
   });
 
   final bool success;
@@ -54,24 +57,52 @@ class PaymongoCheckoutResult {
   final String? checkoutUrl;
   final String? sessionId;
   final String? error;
+  final String? errorCode;
+  final PaymongoCheckoutErrorKind? errorKind;
 
-  factory PaymongoCheckoutResult.fromMap(Map<String, dynamic>? map) {
+  bool get isRetryable => errorKind?.isRetryable ?? true;
+
+  factory PaymongoCheckoutResult.fromMap(
+    Map<String, dynamic>? map, {
+    int? statusCode,
+  }) {
     if (map == null) {
-      return const PaymongoCheckoutResult(
+      final kind = classifyPaymentStartError(statusCode: statusCode);
+      return PaymongoCheckoutResult(
         success: false,
-        error: 'Unable to start payment right now. Please try again.',
+        errorCode: 'payment_init_failed',
+        errorKind: kind,
+        error: buyerFacingPaymentStartError(null, statusCode: statusCode),
       );
     }
-    final error = map['error']?.toString().trim();
+    final success = map['success'] == true;
+    final rawError = map['error']?.toString().trim();
+    final errorCode = map['error_code']?.toString().trim();
     final checkoutUrl = map['checkout_url']?.toString().trim();
+    final kind = success
+        ? null
+        : classifyPaymentStartError(
+            errorCode: errorCode,
+            statusCode: statusCode,
+            rawMessage: rawError,
+          );
+    final safeError = success
+        ? null
+        : buyerFacingPaymentStartError(
+            rawError,
+            errorCode: errorCode,
+            statusCode: statusCode,
+          );
     return PaymongoCheckoutResult(
-      success: map['success'] == true,
+      success: success,
       alreadyPaid: map['already_paid'] == true,
       checkoutUrl: checkoutUrl != null && checkoutUrl.isNotEmpty
           ? checkoutUrl
           : null,
       sessionId: map['session_id']?.toString(),
-      error: error != null && error.isNotEmpty ? error : null,
+      error: safeError,
+      errorCode: errorCode != null && errorCode.isNotEmpty ? errorCode : null,
+      errorKind: kind,
     );
   }
 }
@@ -214,6 +245,8 @@ Future<PaymongoCheckoutResult> createPaymongoCheckout(
   if (parsed == null) {
     return const PaymongoCheckoutResult(
       success: false,
+      errorCode: 'invalid_checkout_info',
+      errorKind: PaymongoCheckoutErrorKind.invalidCheckoutInfo,
       error: 'Pay with QR Ph.',
     );
   }
@@ -231,12 +264,9 @@ Future<PaymongoCheckoutResult> createPaymongoCheckout(
       debugPrint(
         'create-paymongo-checkout empty body status=${response.status}',
       );
-      return const PaymongoCheckoutResult(
-        success: false,
-        error: 'Unable to start payment right now. Please try again.',
-      );
+      return PaymongoCheckoutResult.fromMap(null, statusCode: response.status);
     }
-    return PaymongoCheckoutResult.fromMap(map);
+    return PaymongoCheckoutResult.fromMap(map, statusCode: response.status);
   } on PostgrestException catch (e) {
     debugPrint(
       'prepare_paymongo_checkout PostgrestException '
@@ -244,11 +274,15 @@ Future<PaymongoCheckoutResult> createPaymongoCheckout(
     );
     return PaymongoCheckoutResult(
       success: false,
+      errorCode: 'backend_error',
+      errorKind: classifyPaymentStartError(rawMessage: e.message),
       error: buyerFacingPaymentStartError(e.message),
     );
   } on TimeoutException {
     return const PaymongoCheckoutResult(
       success: false,
+      errorCode: 'payment_network_error',
+      errorKind: PaymongoCheckoutErrorKind.temporaryNetwork,
       error: 'Payment is taking too long to start. Please try again.',
     );
   } on FunctionException catch (e) {
@@ -256,38 +290,57 @@ Future<PaymongoCheckoutResult> createPaymongoCheckout(
       'create-paymongo-checkout FunctionException '
       'status=${e.status} details=${e.details}',
     );
+    final map = _functionExceptionMap(e);
     if (e.status == 409) {
-      final map = _functionExceptionMap(e);
       return PaymongoCheckoutResult.fromMap({
         'success': false,
+        'error_code': map?['error_code'] ?? 'payment_already_starting',
         'error': map?['error']?.toString() ?? 'Payment is already starting.',
-      });
+      }, statusCode: e.status);
     }
-    return PaymongoCheckoutResult.fromMap(_functionExceptionMap(e));
+    return PaymongoCheckoutResult.fromMap(map, statusCode: e.status);
   } catch (e, st) {
     debugPrint('createPaymongoCheckout error: $e\n$st');
+    if (isLikelyNetworkError(e)) {
+      return const PaymongoCheckoutResult(
+        success: false,
+        errorCode: 'payment_network_error',
+        errorKind: PaymongoCheckoutErrorKind.temporaryNetwork,
+        error:
+            'Could not connect to the payment service. Check your connection and try again.',
+      );
+    }
     return const PaymongoCheckoutResult(
       success: false,
-      error: 'Unable to start payment right now. Please try again.',
+      errorCode: 'payment_init_failed',
+      errorKind: PaymongoCheckoutErrorKind.paymentInitFailed,
+      error:
+          'We could not start your payment right now. Your order has not been charged—please try again.',
     );
   }
 }
 
 Map<String, dynamic>? _functionExceptionMap(FunctionException error) {
-  final payload = parseEdgeFunctionError(error.details);
-  final message = payload.message?.trim();
-  if (message != null && message.isNotEmpty) {
-    return {'success': false, 'error': message};
-  }
   final details = error.details;
-  if (details is Map) return supabaseRpcMap(details);
-  if (details is String && details.trim().isNotEmpty) {
+  Map<String, dynamic>? rawMap;
+  if (details is Map) {
+    rawMap = supabaseRpcMap(details);
+  } else if (details is String && details.trim().isNotEmpty) {
     try {
-      return supabaseRpcMap(jsonDecode(details));
+      rawMap = supabaseRpcMap(jsonDecode(details));
     } catch (_) {}
   }
-  return {
-    'success': false,
-    'error': 'Unable to start payment right now. Please try again.',
-  };
+  final payload = parseEdgeFunctionError(error.details);
+  final message =
+      rawMap?['error']?.toString().trim() ?? payload.message?.trim();
+  final errorCode = rawMap?['error_code']?.toString().trim();
+  if ((message != null && message.isNotEmpty) ||
+      (errorCode != null && errorCode.isNotEmpty)) {
+    return {
+      'success': false,
+      if (errorCode != null && errorCode.isNotEmpty) 'error_code': errorCode,
+      if (message != null && message.isNotEmpty) 'error': message,
+    };
+  }
+  return rawMap;
 }

@@ -211,6 +211,11 @@ class OrderModel {
       shippingAddress.trim().isNotEmpty &&
       isPhMobile09Format(deliveryPhone);
 
+  /// True ONLY for a genuine, unpaid winning-auction obligation whose payment
+  /// window is still open. Regular fixed-price orders never satisfy this.
+  bool get isActiveAuctionPaymentObligation =>
+      isAuctionObligation && needsBuyerPayment && isPaymentWindowOpen;
+
   /// Fixed-price reservation still within the 90-minute checkout hold.
   bool get isFixedPriceReservationOpen {
     if (isAuctionObligation || !needsBuyerPayment) return false;
@@ -220,8 +225,7 @@ class OrderModel {
 
   /// Unpaid orders the buyer can recover in To Pay / Pending Payments.
   bool get showsAsAwaitingPayment =>
-      needsBuyerPayment &&
-      (isAuctionObligation ? isPaymentWindowOpen : isFixedPriceReservationOpen);
+      isActiveAuctionPaymentObligation || isFixedPriceReservationOpen;
 
   /// Fixed-price reservations void after 90 minutes (`expire_unpaid_checkouts`).
   DateTime? get unpaidFixedPriceReservationExpiresAt {
@@ -459,6 +463,7 @@ class OrderModel {
     ReturnShipment? itemReturn,
     DateTime? paymentDueAt,
     String? checkoutGroupId,
+    String? checkoutSource,
     DateTime? paidAt,
     double? sellerCommissionRate,
     double? sellerCommissionBase,
@@ -504,6 +509,7 @@ class OrderModel {
     itemReturn: itemReturn ?? this.itemReturn,
     paymentDueAt: paymentDueAt ?? this.paymentDueAt,
     checkoutGroupId: checkoutGroupId ?? this.checkoutGroupId,
+    checkoutSource: checkoutSource ?? this.checkoutSource,
     paidAt: paidAt ?? this.paidAt,
     sellerCommissionRate: sellerCommissionRate ?? this.sellerCommissionRate,
     sellerCommissionBase: sellerCommissionBase ?? this.sellerCommissionBase,

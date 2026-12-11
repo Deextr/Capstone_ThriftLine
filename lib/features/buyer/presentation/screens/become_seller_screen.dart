@@ -15,13 +15,11 @@ import '../../../../features/auth/presentation/widgets/account_phone_verificatio
 import '../../../../features/seller/data/davao_barangay_service.dart';
 import '../../../../features/seller/data/seller_verification_service.dart';
 import '../../../../features/seller/domain/davao_barangay.dart';
-import '../../../../features/seller/domain/external_selling.dart';
 import '../../../../features/seller/domain/id_image_quality.dart';
 import '../../../../features/seller/domain/seller_address_draft.dart';
 import '../../../../features/seller/domain/seller_id_type.dart';
 import '../../../../features/seller/presentation/screens/id_capture_screen.dart';
 import '../../../../features/seller/presentation/screens/liveness_capture_screen.dart';
-import '../../../../features/seller/presentation/widgets/past_selling_step.dart';
 import '../../../../features/seller/presentation/widgets/davao_barangay_field.dart';
 import '../../../../features/seller/presentation/widgets/id_side_review_card.dart';
 import '../../../../features/seller/presentation/widgets/face_selfie_verification_step.dart';
@@ -59,11 +57,8 @@ class _BecomeSellerScreenState extends State<BecomeSellerScreen> {
   bool _selfieUploaded = false;
   bool _livenessInProgress = false;
   bool _submitting = false;
-  bool _addingHistory = false;
   int _currentStep = 0;
   LivenessResult? _liveness;
-  ClaimedSellingRange? _claimedRange;
-  final List<ExternalTransactionDraft> _externalTransactions = [];
 
   bool get _idGateOpen {
     final type = _selectedIdType;
@@ -215,8 +210,6 @@ class _BecomeSellerScreenState extends State<BecomeSellerScreen> {
                           _buildSegment(2, 'ID'),
                           const SizedBox(width: 8),
                           _buildSegment(3, 'Face'),
-                          const SizedBox(width: 8),
-                          _buildSegment(4, 'History'),
                         ],
                       ),
                       const SizedBox(height: 12),
@@ -230,7 +223,7 @@ class _BecomeSellerScreenState extends State<BecomeSellerScreen> {
                             ),
                           ),
                           Text(
-                            'Step ${_currentStep + 1} of 5',
+                            'Step ${_currentStep + 1} of 4',
                             style: AppTypography.caption,
                           ),
                         ],
@@ -298,47 +291,20 @@ class _BecomeSellerScreenState extends State<BecomeSellerScreen> {
       );
     }
     if (_currentStep == 3) {
+      if (_selfieUploaded && _liveness?.passed == true) {
+        return ThriftButton(
+          label: 'Submit application',
+          isLoading: _submitting,
+          onPressed: _submitting ? null : () => _submit(auth),
+        );
+      }
       return ThriftButton(
         label: 'Take a selfie',
         isLoading: _livenessInProgress,
         onPressed: _livenessInProgress ? null : _startLiveness,
       );
     }
-    if (!_addingHistory) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ThriftButton(
-            label: 'Add past transactions',
-            onPressed: () => setState(() => _addingHistory = true),
-          ),
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: _submitting
-                ? null
-                : () => _submit(auth, skipHistory: true),
-            child: const Text("I'm new to selling"),
-          ),
-        ],
-      );
-    }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ThriftButton(
-          label: 'Submit application',
-          isLoading: _submitting,
-          onPressed: _submitting ? null : () => _submit(auth),
-        ),
-        const SizedBox(height: 4),
-        TextButton(
-          onPressed: _submitting
-              ? null
-              : () => _submit(auth, skipHistory: true),
-          child: const Text("I'm new to selling"),
-        ),
-      ],
-    );
+    return const SizedBox.shrink();
   }
 
   String _getStepTitle() {
@@ -350,9 +316,9 @@ class _BecomeSellerScreenState extends State<BecomeSellerScreen> {
       case 2:
         return _idGateOpen ? 'ID captured' : 'Choose an ID';
       case 3:
-        return 'Take a selfie';
-      case 4:
-        return 'Past selling experience';
+        return _selfieUploaded && _liveness?.passed == true
+            ? 'Face verification complete'
+            : 'Take a selfie';
       default:
         return '';
     }
@@ -368,15 +334,6 @@ class _BecomeSellerScreenState extends State<BecomeSellerScreen> {
         return _idCaptureStep();
       case 3:
         return _selfieStep();
-      case 4:
-        return PastSellingExperienceStep(
-          adding: _addingHistory,
-          claimedRange: _claimedRange,
-          transactions: _externalTransactions,
-          onClaimedRange: (range) => setState(() => _claimedRange = range),
-          onSave: _saveExternalTransaction,
-          onRemove: _removeExternalTransaction,
-        );
       default:
         return const SizedBox.shrink();
     }
@@ -1153,31 +1110,11 @@ class _BecomeSellerScreenState extends State<BecomeSellerScreen> {
     setState(() {
       _liveness = result;
       _selfieUploaded = true;
-      _currentStep = 4;
     });
     showThriftSnackBar(context, 'Face verification complete.');
   }
 
-  void _saveExternalTransaction(ExternalTransactionDraft draft) {
-    setState(() {
-      final index = _externalTransactions.indexWhere(
-        (item) => item.localId == draft.localId,
-      );
-      if (index >= 0) {
-        _externalTransactions[index] = draft;
-      } else if (_externalTransactions.length < kMaxExternalTransactions) {
-        _externalTransactions.add(draft);
-      }
-    });
-  }
-
-  void _removeExternalTransaction(String localId) {
-    setState(() {
-      _externalTransactions.removeWhere((item) => item.localId == localId);
-    });
-  }
-
-  Future<void> _submit(AuthProvider auth, {bool skipHistory = false}) async {
+  Future<void> _submit(AuthProvider auth) async {
     if (!_phoneStepReady(auth.user)) {
       showThriftSnackBar(
         context,
@@ -1211,15 +1148,6 @@ class _BecomeSellerScreenState extends State<BecomeSellerScreen> {
       setState(() => _currentStep = 3);
       return;
     }
-    final historyError = validateExternalHistory(
-      transactions: skipHistory ? const [] : _externalTransactions,
-      claimedRange: skipHistory ? null : _claimedRange,
-    );
-    if (historyError != null) {
-      showThriftSnackBar(context, historyError);
-      setState(() => _currentStep = 4);
-      return;
-    }
 
     final address = SellerAddressDraft(
       storeName: _storeNameCtrl.text,
@@ -1251,10 +1179,6 @@ class _BecomeSellerScreenState extends State<BecomeSellerScreen> {
         selfieBytes: liveness.imageBytes,
         selfieFileName: liveness.fileName,
         liveness: liveness.challenges,
-        externalTransactions: skipHistory
-            ? const []
-            : List<ExternalTransactionDraft>.of(_externalTransactions),
-        claimedSellingRange: skipHistory ? null : _claimedRange,
       );
       await auth.reloadUser();
       if (mounted) {
@@ -1286,9 +1210,6 @@ class _BecomeSellerScreenState extends State<BecomeSellerScreen> {
       _selectedIdType = null;
       _selfieUploaded = false;
       _liveness = null;
-      _addingHistory = false;
-      _claimedRange = null;
-      _externalTransactions.clear();
       _storeNameCtrl.clear();
       _addressLine1Ctrl.clear();
       _addressLine2Ctrl.clear();

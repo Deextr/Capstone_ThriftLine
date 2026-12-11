@@ -2,11 +2,17 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/cors.ts";
 import {
   basicAuthHeader,
+  classifyPaymongoCreateSessionFailure,
+  diagnosePaymongoAuthFailure,
   expirePaymongoCheckoutSessionIfSafe,
+  inspectPaymongoSecret,
   isPaymongoCheckoutUrl,
+  redactPaymongoSecrets,
 } from "../_shared/paymongo.ts";
 
 const PAYMONGO_CHECKOUT_URL = "https://api.paymongo.com/v2/checkout_sessions";
+const PAYMONGO_FETCH_TIMEOUT_MS = 20_000;
+const QRPH_MIN_CENTAVOS = 100;
 
 function readString(value: unknown): string {
   if (typeof value === "string") return value.trim();
@@ -37,31 +43,83 @@ function isUuid(value: string): boolean {
     .test(value);
 }
 
+const FN_NAME = "create-paymongo-checkout";
+
+function logEvent(
+  level: "error" | "log",
+  fields: Record<string, unknown>,
+): void {
+  const line = JSON.stringify({ fn: FN_NAME, ...fields });
+  if (level === "error") {
+    console.error(line);
+  } else {
+    console.log(line);
+  }
+}
+
+function errorResponse(
+  status: number,
+  errorCode: string,
+  error: string,
+): Response {
+  return json(status, {
+    success: false,
+    error_code: errorCode,
+    error,
+  });
+}
+
 Deno.serve(async (req) => {
+  const requestId = req.headers.get("x-request-id")?.trim() ||
+    crypto.randomUUID();
+
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
   if (req.method !== "POST") {
-    return json(405, { success: false, error: "Method not allowed" });
+    return errorResponse(405, "method_not_allowed", "Method not allowed");
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  const paymongoSecret = (Deno.env.get("PAYMONGO_SECRET_KEY") ?? "").trim();
+  const secretInfo = inspectPaymongoSecret(Deno.env.get("PAYMONGO_SECRET_KEY"));
   if (!supabaseUrl || !anonKey || !serviceKey) {
-    return json(500, { success: false, error: "Missing Supabase configuration" });
-  }
-  if (!paymongoSecret) {
-    return json(500, {
-      success: false,
-      error: "Unable to start payment right now. Please try again.",
+    logEvent("error", {
+      request_id: requestId,
+      op: "env_validation",
+      msg: "missing supabase env",
+      error_code: "payment_init_failed",
     });
+    return errorResponse(
+      500,
+      "payment_init_failed",
+      "Payment service is temporarily unavailable. Please try again later.",
+    );
   }
+  if (!secretInfo.present || secretInfo.formatIssue !== null) {
+    logEvent("error", {
+      request_id: requestId,
+      op: "secret_validation",
+      msg: "invalid or missing PAYMONGO_SECRET_KEY",
+      format_issue: secretInfo.formatIssue,
+      key_mode: secretInfo.keyMode,
+      key_length: secretInfo.length,
+      has_wrapping_quotes: secretInfo.hasWrappingQuotes,
+      has_whitespace_mismatch: secretInfo.hasWhitespaceMismatch,
+      error_code: "payment_provider_auth_failed",
+    });
+    return errorResponse(
+      503,
+      "payment_provider_auth_failed",
+      "Online payment is temporarily unavailable. Please try again later.",
+    );
+  }
+  const paymongoSecret = secretInfo.trimmed;
 
   const authHeader = req.headers.get("Authorization") ?? "";
   if (!authHeader.toLowerCase().startsWith("bearer ")) {
-    return json(401, { success: false, error: "Please sign in to pay." });
+    return errorResponse(401, "unauthenticated", "Please sign in to pay.");
   }
 
   let orderId = "";
@@ -76,13 +134,21 @@ Deno.serve(async (req) => {
       : "";
     channel = rawChannel.trim().toLowerCase() || "qrph";
   } catch {
-    return json(400, { success: false, error: "Order not found." });
+    return errorResponse(400, "invalid_checkout_info", "Order not found.");
   }
   if (!orderId || !isUuid(orderId)) {
-    return json(400, { success: false, error: "Order not found." });
+    return errorResponse(400, "invalid_checkout_info", "Order not found.");
   }
   if (channel !== "qrph") {
-    return json(400, { success: false, error: "Pay with QR Ph." });
+    logEvent("error", {
+      request_id: requestId,
+      op: "request_validation",
+      order_id: orderId,
+      channel,
+      error_code: "invalid_checkout_info",
+      msg: "unsupported payment channel requested",
+    });
+    return errorResponse(400, "invalid_checkout_info", "Pay with QR Ph.");
   }
 
   const supabase = createClient(supabaseUrl, anonKey, {
@@ -92,7 +158,7 @@ Deno.serve(async (req) => {
 
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError || !userData.user) {
-    return json(401, { success: false, error: "Please sign in to pay." });
+    return errorResponse(401, "unauthenticated", "Please sign in to pay.");
   }
   const buyerId = userData.user.id;
 
@@ -114,25 +180,46 @@ Deno.serve(async (req) => {
     });
   }
   if (prepared.error) {
-    console.error("prepare_paymongo_checkout", prepared.error.message);
-    const detail = prepared.error.message?.trim();
-    return json(400, {
-      success: false,
-      error:
-        detail && detail.length > 0
-          ? detail
-          : "Unable to start payment right now. Please try again.",
+    logEvent("error", {
+      request_id: requestId,
+      op: "prepare_checkout",
+      msg: "prepare_paymongo_checkout rpc error",
+      order_id: orderId,
+      code: prepared.error.code ?? null,
+      detail: redactPaymongoSecrets(prepared.error.message ?? ""),
+      error_code: "payment_init_failed",
     });
+    return errorResponse(
+      500,
+      "payment_init_failed",
+      "We could not prepare your payment right now. Please try again in a moment.",
+    );
   }
 
   const prep = (prepared.data ?? {}) as Record<string, unknown>;
   if (prep.success === false) {
-    return json(400, {
-      success: false,
-      error: String(
-        prep.error ?? "Unable to start payment right now. Please try again.",
-      ),
+    const prepCode = readString(prep.error_code) || "invalid_checkout_info";
+    const status = prepCode === "unauthenticated"
+      ? 401
+      : prepCode === "existing_payment_obligation"
+      ? 409
+      : 400;
+    logEvent("error", {
+      request_id: requestId,
+      op: "prepare_checkout",
+      msg: "prepare_paymongo_checkout rejected",
+      order_id: orderId,
+      error_code: prepCode,
+      http_status: status,
     });
+    return errorResponse(
+      status,
+      prepCode,
+      String(
+        prep.error ??
+          "We could not prepare your payment right now. Please try again.",
+      ),
+    );
   }
   if (prep.already_paid === true) {
     return json(200, {
@@ -156,18 +243,37 @@ Deno.serve(async (req) => {
   const orderNumber = String(prep.order_number ?? "ThriftLine order");
   const orderCount = readInt(prep.order_count) || 1;
   if (!Number.isInteger(amountCentavos) || amountCentavos < 1 || !paymentId) {
-    console.error(
-      "prepare payload invalid",
-      JSON.stringify({
-        amount_centavos: prep.amount_centavos,
-        payment_id: prep.payment_id,
-        order_count: prep.order_count,
-      }),
-    );
-    return json(400, {
-      success: false,
-      error: "Unable to start payment right now. Please try again.",
+    logEvent("error", {
+      request_id: requestId,
+      op: "validate_amount",
+      msg: "prepare payload invalid",
+      order_id: orderId,
+      amount_centavos: prep.amount_centavos,
+      payment_id: prep.payment_id,
+      order_count: prep.order_count,
+      error_code: "invalid_checkout_info",
     });
+    return errorResponse(
+      400,
+      "invalid_checkout_info",
+      "This order does not have a valid payable total.",
+    );
+  }
+  if (amountCentavos < QRPH_MIN_CENTAVOS) {
+    logEvent("error", {
+      request_id: requestId,
+      op: "validate_amount",
+      msg: "amount below qrph minimum",
+      order_id: orderId,
+      payment_id: paymentId,
+      amount_centavos: amountCentavos,
+      error_code: "paymongo_rejected",
+    });
+    return errorResponse(
+      422,
+      "paymongo_rejected",
+      "This order total is below the PHP 1.00 minimum for QR Ph payment.",
+    );
   }
 
   const previousSession = typeof prep.previous_session_id === "string"
@@ -179,11 +285,20 @@ Deno.serve(async (req) => {
     p_buyer_id: buyerId,
   });
   if (claimed.error) {
-    console.error("claim_paymongo_checkout_session_init", claimed.error.message);
-    return json(400, {
-      success: false,
-      error: "Unable to start payment right now. Please try again.",
+    logEvent("error", {
+      request_id: requestId,
+      op: "claim_init_lock",
+      msg: "claim_paymongo_checkout_session_init rpc error",
+      order_id: orderId,
+      payment_id: paymentId,
+      detail: redactPaymongoSecrets(claimed.error.message ?? ""),
+      error_code: "payment_init_failed",
     });
+    return errorResponse(
+      500,
+      "payment_init_failed",
+      "We could not start your payment right now. Please try again in a moment.",
+    );
   }
   const claimMap = (claimed.data ?? {}) as Record<string, unknown>;
   if (claimMap.already_paid === true) {
@@ -211,8 +326,8 @@ Deno.serve(async (req) => {
   if (claimMap.claimed !== true) {
     const busyMessage = typeof claimMap.error === "string"
       ? claimMap.error
-      : "Payment is already starting.";
-    return json(409, { success: false, error: busyMessage });
+      : "Payment is already starting. Please wait a moment.";
+    return errorResponse(409, "payment_already_starting", busyMessage);
   }
 
   // PayMongo v2 checkout_sessions only support success_url and cancel_url.
@@ -224,58 +339,81 @@ Deno.serve(async (req) => {
 
   try {
     let paymongoRes: Response;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(
+      () => controller.abort(),
+      PAYMONGO_FETCH_TIMEOUT_MS,
+    );
     try {
       paymongoRes = await fetch(PAYMONGO_CHECKOUT_URL, {
-      method: "POST",
-      headers: {
-        Authorization: basicAuthHeader(paymongoSecret),
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({
-        data: {
-          attributes: {
-            description: orderCount > 1
-              ? `ThriftLine checkout (${orderCount} shops)`
-              : `ThriftLine ${orderNumber}`,
-            line_items: [
-              {
-                name: orderCount > 1
-                  ? `ThriftLine checkout (${orderCount} shops)`
-                  : orderNumber,
-                amount: amountCentavos,
-                currency: "PHP",
-                quantity: 1,
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          Authorization: basicAuthHeader(paymongoSecret),
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          data: {
+            attributes: {
+              description: orderCount > 1
+                ? `ThriftLine checkout (${orderCount} shops)`
+                : `ThriftLine ${orderNumber}`,
+              line_items: [
+                {
+                  name: orderCount > 1
+                    ? `ThriftLine checkout (${orderCount} shops)`
+                    : orderNumber,
+                  amount: amountCentavos,
+                  currency: "PHP",
+                  quantity: 1,
+                },
+              ],
+              payment_method_types: [channel],
+              send_email_receipt: false,
+              show_description: true,
+              show_line_items: true,
+              reference_number: orderNumber.slice(0, 100),
+              success_url:
+                `${successUrl}${successUrl.includes("?") ? "&" : "?"}order_id=${orderId}`,
+              cancel_url:
+                `${cancelUrl}${cancelUrl.includes("?") ? "&" : "?"}order_id=${orderId}`,
+              metadata: {
+                order_id: orderId,
+                payment_id: paymentId,
+                paymongo_channel: channel,
+                checkout_group_id: typeof prep.checkout_group_id === "string"
+                  ? prep.checkout_group_id
+                  : "",
+                order_count: String(orderCount),
               },
-            ],
-            payment_method_types: [channel],
-            send_email_receipt: false,
-            show_description: true,
-            show_line_items: true,
-            reference_number: orderNumber.slice(0, 100),
-            success_url:
-              `${successUrl}${successUrl.includes("?") ? "&" : "?"}order_id=${orderId}`,
-            cancel_url:
-              `${cancelUrl}${cancelUrl.includes("?") ? "&" : "?"}order_id=${orderId}`,
-            metadata: {
-              order_id: orderId,
-              payment_id: paymentId,
-              paymongo_channel: channel,
-              checkout_group_id: typeof prep.checkout_group_id === "string"
-                ? prep.checkout_group_id
-                : "",
-              order_count: String(orderCount),
             },
           },
-        },
-      }),
+        }),
       });
-    } catch {
-      console.error("paymongo create session network error");
-      return json(502, {
-        success: false,
-        error: "Unable to start payment right now. Please try again.",
+    } catch (err) {
+      const timedOut = err instanceof DOMException && err.name === "AbortError";
+      logEvent("error", {
+        request_id: requestId,
+        op: "paymongo_create_session",
+        msg: timedOut
+          ? "paymongo create session timed out"
+          : "paymongo create session network error",
+        order_id: orderId,
+        payment_id: paymentId,
+        key_mode: secretInfo.keyMode,
+        timeout_ms: PAYMONGO_FETCH_TIMEOUT_MS,
+        error_code: "payment_network_error",
       });
+      return errorResponse(
+        timedOut ? 504 : 502,
+        "payment_network_error",
+        timedOut
+          ? "Payment took too long to connect. Please try again."
+          : "Could not reach the payment service right now. Please try again.",
+      );
+    } finally {
+      clearTimeout(timeoutId);
     }
 
     const paymongoText = await paymongoRes.text();
@@ -287,15 +425,37 @@ Deno.serve(async (req) => {
     }
 
     if (!paymongoRes.ok) {
-    console.error(
-      "paymongo create session failed",
-      paymongoRes.status,
-      paymongoText.slice(0, 500),
-    );
-      return json(502, {
-        success: false,
-        error: "Unable to start payment right now. Please try again.",
+      const classified = classifyPaymongoCreateSessionFailure(
+        paymongoRes.status,
+        paymongoText,
+      );
+      const authDiagnostic =
+        paymongoRes.status === 401 || paymongoRes.status === 403
+          ? await diagnosePaymongoAuthFailure(paymongoSecret)
+          : null;
+      logEvent("error", {
+        request_id: requestId,
+        op: "paymongo_create_session",
+        msg: "paymongo create session failed",
+        order_id: orderId,
+        payment_id: paymentId,
+        amount_centavos: amountCentavos,
+        channel,
+        key_mode: secretInfo.keyMode,
+        key_length: secretInfo.length,
+        has_whitespace_mismatch: secretInfo.hasWhitespaceMismatch,
+        paymongo_status: paymongoRes.status,
+        error_code: classified.errorCode,
+        provider_code: classified.providerCode,
+        provider_detail: classified.providerDetail?.slice(0, 300) ?? null,
+        raw_preview: redactPaymongoSecrets(paymongoText).slice(0, 300),
+        auth_diagnostic: authDiagnostic,
       });
+      return errorResponse(
+        classified.httpStatus,
+        classified.errorCode,
+        classified.buyerMessage,
+      );
     }
 
     const data = (paymongoJson.data ?? {}) as Record<string, unknown>;
@@ -304,10 +464,22 @@ Deno.serve(async (req) => {
     const checkoutUrl =
       typeof attributes.checkout_url === "string" ? attributes.checkout_url : "";
     if (!sessionId.startsWith("cs_") || !isPaymongoCheckoutUrl(checkoutUrl)) {
-      return json(502, {
-        success: false,
-        error: "Unable to start payment right now. Please try again.",
+      logEvent("error", {
+        request_id: requestId,
+        op: "paymongo_create_session",
+        msg: "paymongo create session invalid response shape",
+        order_id: orderId,
+        payment_id: paymentId,
+        key_mode: secretInfo.keyMode,
+        has_cs_prefix: sessionId.startsWith("cs_"),
+        has_valid_url: isPaymongoCheckoutUrl(checkoutUrl),
+        error_code: "payment_init_failed",
       });
+      return errorResponse(
+        502,
+        "payment_init_failed",
+        "We could not start your payment right now. Your order has not been charged—please try again.",
+      );
     }
 
     const attached = await service.rpc("attach_paymongo_checkout", {
@@ -317,25 +489,41 @@ Deno.serve(async (req) => {
       p_buyer_id: buyerId,
     });
     if (attached.error) {
-      console.error("attach_paymongo_checkout", attached.error.message);
-      const attachDetail = attached.error.message?.trim();
-      return json(400, {
-        success: false,
-        error:
-          attachDetail && attachDetail.length > 0
-            ? attachDetail
-            : "Unable to start payment right now. Please try again.",
+      logEvent("error", {
+        request_id: requestId,
+        op: "attach_session",
+        msg: "attach_paymongo_checkout rpc error",
+        order_id: orderId,
+        payment_id: paymentId,
+        code: attached.error.code ?? null,
+        detail: redactPaymongoSecrets(attached.error.message ?? ""),
+        error_code: "payment_init_failed",
       });
+      return errorResponse(
+        500,
+        "payment_init_failed",
+        "We could not save your payment session. Your order has not been charged—please try again.",
+      );
     }
     const attachMap = (attached.data ?? {}) as Record<string, unknown>;
     if (attachMap.success === false) {
-      return json(400, {
-        success: false,
-        error: String(
-          attachMap.error ??
-            "Unable to start payment right now. Please try again.",
-        ),
+      const attachCode = readString(attachMap.error_code) || "payment_init_failed";
+      logEvent("error", {
+        request_id: requestId,
+        op: "attach_session",
+        msg: "attach_paymongo_checkout rejected",
+        order_id: orderId,
+        payment_id: paymentId,
+        error_code: attachCode,
       });
+      return errorResponse(
+        attachCode === "checkout_session_expired" ? 400 : 500,
+        attachCode,
+        String(
+          attachMap.error ??
+            "We could not save your payment session. Please try again.",
+        ),
+      );
     }
     if (attachMap.already_paid === true) {
       return json(200, {

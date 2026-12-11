@@ -4,7 +4,8 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_typography.dart';
 
 /// Instructions-only step content for Become a Seller face verification.
-/// Primary action lives in the parent screen footer (`Take a selfie`).
+/// Primary actions live in the parent screen footer (`Take a selfie` /
+/// `Submit application`).
 class FaceSelfieVerificationStep extends StatelessWidget {
   const FaceSelfieVerificationStep({
     super.key,
@@ -75,8 +76,7 @@ class _InstructionsState extends StatelessWidget {
               const SizedBox(height: 12),
               const _InstructionRow(
                 icon: Icons.photo_camera_outlined,
-                text:
-                    'Tap Take a selfie below to open the camera.',
+                text: 'Tap Take a selfie below to open the camera.',
               ),
               const _InstructionRow(
                 icon: Icons.face_retouching_natural_outlined,
@@ -120,10 +120,7 @@ class _InstructionsState extends StatelessWidget {
                 spacing: 12,
                 runSpacing: 12,
                 children: const [
-                  _AvoidItem(
-                    icon: Icons.checkroom_outlined,
-                    label: 'No hats',
-                  ),
+                  _AvoidItem(icon: Icons.checkroom_outlined, label: 'No hats'),
                   _AvoidItem(
                     icon: Icons.visibility_off_outlined,
                     label: 'No glasses',
@@ -180,7 +177,9 @@ class _SuccessState extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                'Your liveness steps and selfie were captured successfully.',
+                'Your liveness steps and selfie were captured successfully. '
+                'Submit your application when you are ready. An admin will review '
+                'your identity, address, phone, and face verification.',
                 style: AppTypography.body.copyWith(
                   color: AppColors.textSecondary,
                 ),
@@ -220,10 +219,7 @@ class _PreviewFrame extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(18),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: child,
-          ),
+          child: Padding(padding: const EdgeInsets.all(20), child: child),
         ),
       ),
     );
@@ -248,11 +244,7 @@ class _InstructionRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            icon,
-            size: dense ? 18 : 20,
-            color: AppColors.primary,
-          ),
+          Icon(icon, size: dense ? 18 : 20, color: AppColors.primary),
           const SizedBox(width: 10),
           Expanded(
             child: Text(

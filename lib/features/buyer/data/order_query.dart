@@ -167,8 +167,37 @@ Future<void> restoreAbandonedFixedPriceCheckouts(
   }
 }
 
+/// Genuine unpaid winning-auction obligations that block new checkouts.
+/// Never includes regular fixed-price orders or paid/cancelled/expired auctions.
+List<OrderModel> buyerUnpaidAuctionObligations(Iterable<OrderModel> orders) {
+  return orders
+      .where((order) => order.isActiveAuctionPaymentObligation)
+      .toList()
+    ..sort((a, b) {
+      final aDue = a.paymentDueAt;
+      final bDue = b.paymentDueAt;
+      if (aDue != null && bDue != null) return aDue.compareTo(bDue);
+      if (aDue != null) return -1;
+      if (bDue != null) return 1;
+      return b.createdAt.compareTo(a.createdAt);
+    });
+}
+
+/// Active pending fixed-price checkouts within their reservation window.
+/// Never blocks new regular checkouts and never triggers auction warnings.
+List<OrderModel> buyerPendingFixedPriceCheckouts(Iterable<OrderModel> orders) {
+  return orders
+      .where(
+        (order) =>
+            !order.isAuctionObligation && order.isFixedPriceReservationOpen,
+      )
+      .toList()
+    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+}
+
+/// Blocking unpaid auction obligations (kept as alias for compatibility).
 List<OrderModel> buyerAwaitingPayment(Iterable<OrderModel> orders) {
-  return buyerPendingPayments(orders);
+  return buyerUnpaidAuctionObligations(orders);
 }
 
 /// Unpaid checkouts (auction wins and fixed-price reservations) recoverable in UI.
